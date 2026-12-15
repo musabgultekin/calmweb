@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CalmWeb — Settings & Decision Sandbox</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <div class="layout">
+      <aside class="sidebar">
+        <div class="brand">
+          <img src="icons/icon-48.png" alt="" class="brand-icon" />
+          <div>
+            <h1>CalmWeb</h1>
+            <p class="muted">System One Emotional Shield</p>
+          </div>
+        </div>
+
+        <nav class="nav" role="tablist">
+          <button type="button" class="nav-btn active" data-tab="model">Decision Model</button>
+          <button type="button" class="nav-btn" data-tab="emotions">Emotions &amp; Categories</button>
+          <button type="button" class="nav-btn" data-tab="actions">Actions &amp; Content</button>
+          <button type="button" class="nav-btn" data-tab="sites">Sites &amp; Backup</button>
+          <button type="button" class="nav-btn" data-tab="sandbox">Live Decision Sandbox</button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="status-pill" id="sidebar-status">
+            <span class="dot" id="sidebar-dot"></span>
+            <span id="sidebar-status-text">Idle</span>
+          </div>
+          <p class="muted small">
+            100% open-source · No keyword blacklists · Local-first privacy.
+          </p>
+        </div>
+      </aside>
+
+      <main class="content">
+        <div class="toast" id="toast" hidden>Saved</div>
+
+        <!-- TAB 1: DECISION MODEL -->
+        <section class="panel active" data-panel="model">
+          <header class="panel-header">
+            <h2>Decision Model Backend</h2>
+            <p class="muted">
+              CalmWeb uses calibrated <strong>System One decision models</strong> (<code>noul</code>,
+              <code>score</code>, <code>choice</code>) instead of brittle keyword lists. Run privately in your
+              browser or connect to any Decision API.
+            </p>
+          </header>
+
+          <div class="provider-cards" role="radiogroup" aria-label="Decision provider">
+            <label class="provider-card" data-provider="local-browser">
+              <input type="radio" name="provider" value="local-browser" />
+              <div class="provider-head">
+                <strong>Local Browser Model</strong>
+                <span class="badge">Private · Default</span>
+              </div>
+              <p class="muted">
+                Runs on-device via WebGPU / WASM using <code>open-jev</code> (<code>kev-0.6b</code>,
+                <code>open-jev</code>, <code>kev-4b</code>) or lightweight NLI models. Zero API keys.
+              </p>
+            </label>
+
+            <label class="provider-card" data-provider="system-one-api">
+              <input type="radio" name="provider" value="system-one-api" />
+              <div class="provider-head">
+                <strong>System One Decision API</strong>
+                <span class="badge">Jev / jevos</span>
+              </div>
+              <p class="muted">
+                Connect to TypeSafe AI <code>Jev</code>, OpenRouter System One, or a self-hosted local
+                <code>jevos</code> server (<code>/v1/systemone</code>).
+              </p>
+            </label>
+
+            <label class="provider-card" data-provider="openai-compatible">
+              <input type="radio" name="provider" value="openai-compatible" />
+              <div class="provider-head">
+                <strong>OpenAI-Compatible API</strong>
+                <span class="badge">Ollama / LLM</span>
+              </div>
+              <p class="muted">
+                Use Ollama, LM Studio, OpenAI, or any OpenAI-compatible chat endpoint with strict structured
+                JSON output.
+              </p>
+            </label>
+          </div>
+
+          <!-- Local Browser Config -->
+          <div class="card provider-section" id="section-local-browser">
+            <div class="card-head">
+              <h3>Local In-Browser Decision Model</h3>
+              <button type="button" id="preload-model-btn" class="btn-secondary">
+                Preload / Verify Model
+              </button>
+            </div>
+
+            <div class="progress-box" id="local-progress-box" hidden>
+              <div class="progress-track"><div class="progress-bar" id="local-progress-bar"></div></div>
+              <div class="muted small" id="local-progress-text">Initializing…</div>
+            </div>
+            <div class="alert-error" id="local-error-box" hidden></div>
+
+            <div class="grid-2">
+              <label class="field">
+                <span>Text Decision Model</span>
+                <select id="local-model-preset"></select>
+                <small class="muted" id="local-model-summary"></small>
+              </label>
+
+              <label class="field" id="local-custom-model-wrap" hidden>
+                <span>Custom Hugging Face ONNX Repo ID</span>
+                <input
+                  type="text"
+                  id="local-custom-model-id"
+                  placeholder="onnx-community/kev-0.6b-ONNX"
+                />
+              </label>
+
+              <label class="field">
+                <span>Compute Device</span>
+                <select id="local-device">
+                  <option value="auto">Auto (WebGPU if available, else WASM)</option>
+                  <option value="webgpu">WebGPU (GPU accelerated)</option>
+                  <option value="wasm">WebAssembly (CPU fallback)</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>Quantization (dtype)</span>
+                <select id="local-dtype">
+                  <option value="auto">Auto (Recommended)</option>
+                  <option value="q4f16">q4f16 (Fastest on WebGPU)</option>
+                  <option value="q4">q4 (Small &amp; universal)</option>
+                  <option value="fp16">fp16 (Higher precision)</option>
+                </select>
+              </label>
+            </div>
+
+            <hr class="divider" />
+
+            <label class="checkbox-row">
+              <input type="checkbox" id="local-enable-vision" />
+              <div>
+                <strong>Enable Local Visual Analysis (Images &amp; Video Frames)</strong>
+                <p class="muted small">
+                  Runs an on-device zero-shot vision model (CLIP / SigLIP2) to evaluate image pixels and video
+                  thumbnails in addition to captions and alt text.
+                </p>
+              </div>
+            </label>
+
+            <div class="grid-2" id="local-vision-config" hidden>
+              <label class="field">
+                <span>Local Vision Model</span>
+                <select id="local-vision-preset"></select>
+                <small class="muted" id="local-vision-summary"></small>
+              </label>
+              <label class="field" id="local-custom-vision-wrap" hidden>
+                <span>Custom Vision ONNX Repo ID</span>
+                <input
+                  type="text"
+                  id="local-custom-vision-id"
+                  placeholder="Xenova/clip-vit-base-patch32"
+                />
+              </label>
+            </div>
+          </div>
+
+          <!-- System One API Config -->
+          <div class="card provider-section" id="section-system-one-api" hidden>
+            <h3>System One Decision API (<code>/v1/systemone</code>)</h3>
+            <div class="grid-2">
+              <label class="field">
+                <span>API Preset</span>
+                <select id="sys1-preset"></select>
+                <small class="muted" id="sys1-preset-notes"></small>
+              </label>
+              <label class="field">
+                <span>Model ID</span>
+                <input type="text" id="sys1-model" placeholder="jev-latest" />
+              </label>
+              <label class="field span-2">
+                <span>Endpoint URL</span>
+                <input type="url" id="sys1-endpoint" placeholder="https://api.typesafe.ai/v1/systemone" />
+              </label>
+              <label class="field">
+                <span>API Key (stored locally only)</span>
+                <input type="password" id="sys1-apikey" placeholder="Leave blank for local jevos" />
+              </label>
+              <label class="field">
+                <span>Timeout (ms)</span>
+                <input type="number" id="sys1-timeout" min="2000" max="60000" step="500" />
+              </label>
+            </div>
+
+            <label class="checkbox-row" style="margin-top: 12px">
+              <input type="checkbox" id="sys1-multimodal" />
+              <div>
+                <strong>Enable Multimodal Image Evaluation (<code>TypeSafe-Danger-Zone-Images</code>)</strong>
+                <p class="muted small">
+                  Sends resized base64 image assets alongside captions to Jev 1.14+ for visual emotion checks.
+                </p>
+              </div>
+            </label>
+          </div>
+
+          <!-- OpenAI-Compatible Config -->
+          <div class="card provider-section" id="section-openai-compatible" hidden>
+            <h3>OpenAI-Compatible Structured Classifier</h3>
+            <div class="grid-2">
+              <label class="field span-2">
+                <span>Chat Completions Endpoint URL</span>
+                <input
+                  type="url"
+                  id="oai-endpoint"
+                  placeholder="http://127.0.0.1:11434/v1/chat/completions"
+                />
+                <small class="muted">
+                  Works with local Ollama, LM Studio, OpenAI, Groq, or OpenRouter chat endpoints.
+                </small>
+              </label>
+              <label class="field">
+                <span>Model Name</span>
+                <input type="text" id="oai-model" placeholder="qwen2.5:3b" />
+              </label>
+              <label class="field">
+                <span>API Key (optional for Ollama / LM Studio)</span>
+                <input type="password" id="oai-apikey" placeholder="sk-..." />
+              </label>
+              <label class="field">
+                <span>Timeout (ms)</span>
+                <input type="number" id="oai-timeout" min="2000" max="60000" step="500" />
+              </label>
+            </div>
+          </div>
+
+          <!-- Calibration & Cache -->
+          <div class="card">
+            <h3>Decision Calibration &amp; Caching</h3>
+            <div class="grid-2">
+              <label class="field">
+                <span>Global Flagging Threshold: <strong id="global-threshold-label">62%</strong></span>
+                <input type="range" id="global-threshold" min="20" max="90" step="1" />
+                <small class="muted">
+                  Higher values reduce false positives; lower values catch milder negativity.
+                </small>
+              </label>
+
+              <div class="field">
+                <span>Decision Cache</span>
+                <div class="inline-row">
+                  <label class="inline-check">
+                    <input type="checkbox" id="cache-enabled" />
+                    <span>Cache decisions in memory (30 min)</span>
+                  </label>
+                  <button type="button" id="clear-cache-btn" class="btn-secondary btn-sm">
+                    Clear cache
+                  </button>
+                </div>
+                <small class="muted" id="cache-stats">0 cached items</small>
+              </div>
+
+              <label class="field span-2">
+                <span>Custom Personal Context (Optional)</span>
+                <input
+                  type="text"
+                  id="custom-context"
+                  placeholder="e.g., Allow technical bug discussions and medical news; strictly block partisan political fighting."
+                />
+                <small class="muted">
+                  Appended directly to the decision model's typed question instructions.
+                </small>
+              </label>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: EMOTIONS & CATEGORIES -->
+        <section class="panel" data-panel="emotions">
+          <header class="panel-header">
+            <h2>Emotions &amp; Categories</h2>
+            <p class="muted">
+              Because CalmWeb uses a zero-shot System One decision model, you can customize every description
+              or add your own categories without retraining anything.
+            </p>
+          </header>
+
+          <div id="categories-list" class="category-list"></div>
+
+          <div class="card">
+            <h3>Add Custom Category</h3>
+            <div class="grid-2">
+              <label class="field">
+                <span>Category Name</span>
+                <input type="text" id="new-cat-label" placeholder="e.g., Political Conflict or Spoilers" />
+              </label>
+              <label class="field">
+                <span>Optional Threshold Override (%)</span>
+                <input type="number" id="new-cat-threshold" min="15" max="95" placeholder="Use global default" />
+              </label>
+              <label class="field span-2">
+                <span>Decision Criteria Description</span>
+                <input
+                  type="text"
+                  id="new-cat-desc"
+                  placeholder="Describe what the decision model should look for..."
+                />
+              </label>
+            </div>
+            <button type="button" id="add-category-btn" class="btn-primary" style="margin-top: 12px">
+              + Add Category
+            </button>
+          </div>
+        </section>
+
+        <!-- TAB 3: ACTIONS & CONTENT -->
+        <section class="panel" data-panel="actions">
+          <header class="panel-header">
+            <h2>Flag Actions &amp; Content Scope</h2>
+            <p class="muted">Choose how flagged content is treated and which visible media types are scanned.</p>
+          </header>
+
+          <div class="card">
+            <h3>When Content Is Flagged</h3>
+            <div class="grid-2">
+              <label class="field">
+                <span>Treatment Action</span>
+                <select id="action-mode">
+                  <option value="blur">Blur with calm reveal pill (Recommended)</option>
+                  <option value="replace">Replace with calm card / quote</option>
+                  <option value="hide">Hide completely</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>Blur Strength: <strong id="blur-strength-label">14px</strong></span>
+                <input type="range" id="blur-strength" min="4" max="32" step="1" />
+              </label>
+
+              <label class="field">
+                <span>Replacement Card Style</span>
+                <select id="replace-style">
+                  <option value="quote">Rotating calming quotes</option>
+                  <option value="custom">Custom replacement message</option>
+                  <option value="minimal">Minimal subtle banner</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>Custom Replacement Text</span>
+                <input type="text" id="custom-replace-text" />
+              </label>
+            </div>
+
+            <div class="checkbox-grid" style="margin-top: 14px">
+              <label class="inline-check">
+                <input type="checkbox" id="reveal-on-hover" />
+                <span>Peek blurred content on hover</span>
+              </label>
+              <label class="inline-check">
+                <input type="checkbox" id="show-category-badge" />
+                <span>Show detected emotion category on badge</span>
+              </label>
+              <label class="inline-check">
+                <input type="checkbox" id="show-confidence" />
+                <span>Show calibrated confidence percentage</span>
+              </label>
+            </div>
+
+            <div class="preview-box" id="blur-preview-box">
+              <div class="preview-content" id="blur-preview-content">
+                "UNBELIEVABLE! Everyone is furious about this sensational headline designed to ruin your afternoon!"
+              </div>
+              <div class="preview-pill">
+                <span class="dot ready"></span>
+                <span>Ragebait &amp; Provocation · 88%</span>
+                <span class="preview-btn">Reveal</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Visible Content Types to Scan</h3>
+            <div class="checkbox-grid">
+              <label class="inline-check">
+                <input type="checkbox" id="scan-text" />
+                <span>Text, posts, articles &amp; comments</span>
+              </label>
+              <label class="inline-check">
+                <input type="checkbox" id="scan-links" />
+                <span>Links &amp; headline previews</span>
+              </label>
+              <label class="inline-check">
+                <input type="checkbox" id="scan-images" />
+                <span>Images (captions, alt text, and optional vision)</span>
+              </label>
+              <label class="inline-check">
+                <input type="checkbox" id="scan-videos" />
+                <span>Videos (titles, captions &amp; thumbnails)</span>
+              </label>
+            </div>
+
+            <div class="grid-2" style="margin-top: 14px">
+              <label class="field">
+                <span>Minimum Text Length (characters)</span>
+                <input type="number" id="min-text-length" min="10" max="300" />
+              </label>
+              <label class="field">
+                <span>Maximum Characters per Decision</span>
+                <input type="number" id="max-text-length" min="120" max="4000" step="50" />
+              </label>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: SITES & BACKUP -->
+        <section class="panel" data-panel="sites">
+          <header class="panel-header">
+            <h2>Site Rules &amp; Configuration Backup</h2>
+            <p class="muted">Control where CalmWeb runs and easily share or back up your configuration.</p>
+          </header>
+
+          <div class="card">
+            <label class="field">
+              <span>Filtering Scope</span>
+              <select id="site-rule-mode">
+                <option value="all-except-allowlist">Shield all websites except Allowlist (Default)</option>
+                <option value="only-blocklist">Shield ONLY websites in Blocklist</option>
+              </select>
+            </label>
+
+            <div class="grid-2" style="margin-top: 14px">
+              <label class="field">
+                <span>Allowlist (never shield — one domain per line)</span>
+                <textarea id="allowlist-text" rows="7" placeholder="github.com&#10;docs.google.com"></textarea>
+              </label>
+              <label class="field">
+                <span>Blocklist (shield when using Blocklist mode)</span>
+                <textarea id="blocklist-text" rows="7" placeholder="x.com&#10;reddit.com"></textarea>
+              </label>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Import / Export &amp; Reset</h3>
+            <div class="inline-row">
+              <button type="button" id="export-btn" class="btn-secondary">Export Settings JSON</button>
+              <button type="button" id="import-btn" class="btn-secondary">Import Settings JSON</button>
+              <input type="file" id="import-file" accept="application/json" hidden />
+              <button type="button" id="reset-btn" class="btn-danger">Reset to Defaults</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 5: LIVE DECISION SANDBOX -->
+        <section class="panel" data-panel="sandbox">
+          <header class="panel-header">
+            <h2>Live Decision Sandbox</h2>
+            <p class="muted">
+              Test your active decision model and see the raw calibrated System One outputs
+              (<code>noul</code>, <code>score</code>, and <code>choice</code> probabilities) in real time.
+            </p>
+          </header>
+
+          <div class="card">
+            <div class="sample-bar" id="sandbox-samples"></div>
+
+            <label class="field" style="margin-top: 10px">
+              <span>Sample Content to Evaluate</span>
+              <textarea
+                id="sandbox-input"
+                rows="4"
+                placeholder="Paste any tweet, headline, comment, or article snippet here..."
+              ></textarea>
+            </label>
+
+            <div class="inline-row between" style="margin-top: 12px">
+              <label class="inline-row small muted">
+                <span>Optional image (for local vision / Jev multimodal):</span>
+                <input type="file" id="sandbox-image" accept="image/*" />
+              </label>
+              <button type="button" id="sandbox-run-btn" class="btn-primary">
+                Run Decision Model
+              </button>
+            </div>
+          </div>
+
+          <div class="card" id="sandbox-result" hidden>
+            <div class="verdict-banner" id="sandbox-verdict"></div>
+
+            <div class="trace-grid">
+              <div class="trace-card">
+                <div class="trace-title">
+                  <span><code>noul</code> · Provokes negative emotion</span>
+                  <strong id="trace-noul-val">0%</strong>
+                </div>
+                <div class="meter"><div class="meter-fill" id="trace-noul-bar"></div></div>
+              </div>
+
+              <div class="trace-card">
+                <div class="trace-title">
+                  <span><code>score</code> · Intensity (<span id="trace-score-level">—</span>)</span>
+                  <strong id="trace-score-val">0%</strong>
+                </div>
+                <div class="meter"><div class="meter-fill" id="trace-score-bar"></div></div>
+              </div>
+            </div>
+
+            <div class="choice-breakdown">
+              <h4><code>choice</code> · Calibrated Probability Distribution</h4>
+              <div id="trace-choice-bars" class="choice-bars"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CalmWeb</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="popup">
+      <header class="header">
+        <div class="brand">
+          <img src="icons/icon-48.png" alt="" class="brand-icon" />
+          <div>
+            <h1>CalmWeb</h1>
+            <p class="subtitle">Decision-Model Emotional Shield</p>
+          </div>
+        </div>
+        <label class="switch" title="Enable or pause CalmWeb globally">
+          <input type="checkbox" id="global-enabled" />
+          <span class="slider"></span>
+        </label>
+      </header>
+
+      <section class="card model-card">
+        <div class="row between">
+          <div class="model-meta">
+            <span class="status-dot" id="model-dot"></span>
+            <span class="model-name" id="model-label">Local · kev-0.6b</span>
+          </div>
+          <button id="preload-btn" class="btn-subtle btn-xs" hidden>Preload</button>
+        </div>
+        <div class="progress-wrap" id="progress-wrap" hidden>
+          <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+          <span class="progress-text" id="progress-text">Downloading...</span>
+        </div>
+        <p class="error-text" id="model-error" hidden></p>
+      </section>
+
+      <section class="card site-card">
+        <div class="row between">
+          <div class="site-info">
+            <span class="muted">Current site</span>
+            <strong id="site-domain">—</strong>
+          </div>
+          <button id="site-toggle-btn" class="btn-subtle">Pause site</button>
+        </div>
+      </section>
+
+      <section class="stats-grid">
+        <div class="stat">
+          <span class="stat-value" id="stat-scanned">0</span>
+          <span class="stat-label">Scanned</span>
+        </div>
+        <div class="stat stat-accent">
+          <span class="stat-value" id="stat-flagged">0</span>
+          <span class="stat-label">Shielded</span>
+        </div>
+        <div class="stat">
+          <span class="stat-value" id="stat-latency">—</span>
+          <span class="stat-label">Avg ms</span>
+        </div>
+      </section>
+
+      <div class="chips" id="category-chips"></div>
+
+      <section class="card controls-card">
+        <div class="control-block">
+          <span class="control-label">When flagged</span>
+          <div class="segmented" role="group" aria-label="Flag action">
+            <button type="button" class="seg-btn" data-action="blur">Blur</button>
+            <button type="button" class="seg-btn" data-action="hide">Hide</button>
+            <button type="button" class="seg-btn" data-action="replace">Replace</button>
+          </div>
+        </div>
+
+        <div class="control-block">
+          <div class="row between">
+            <span class="control-label">Threshold</span>
+            <span class="mono" id="threshold-value">62%</span>
+          </div>
+          <input type="range" id="threshold-slider" min="30" max="90" step="2" value="62" />
+          <div class="range-hints">
+            <span>More sensitive</span>
+            <span>Stricter</span>
+          </div>
+        </div>
+      </section>
+
+      <footer class="footer">
+        <button id="reveal-all-btn" class="btn-subtle">Reveal all</button>
+        <button id="rescan-btn" class="btn-subtle">Re-scan</button>
+        <button id="open-options-btn" class="btn-primary">Settings &amp; Test</button>
+      </footer>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

@@ -1,0 +1,299 @@
+import { DEFAULT_SETTINGS } from '../shared/defaults';
+import { shouldScanDomain } from '../shared/storage';
+import type {
+  CalmWebSettings,
+  ContentUnit,
+  DecisionResult,
+  ExtensionMessage,
+} from '../shared/types';
+import { TRACKED_ATTR, extractCandidates } from './extractor';
+import { CalmOverlayManager } from './overlay';
+
+const BATCH_SIZE = 4;
+const BATCH_DEBOUNCE_MS = 160;
+const MUTATION_DEBOUNCE_MS = 380;
+
+class CalmWebPageController {
+  private settings: CalmWebSettings = DEFAULT_SETTINGS;
+  private overlays: CalmOverlayManager;
+  private readonly elementMap = new Map<string, HTMLElement>();
+  private readonly unitMap = new Map<string, ContentUnit>();
+  private readonly queuedIds = new Set<string>();
+  private readonly pendingBatch: ContentUnit[] = [];
+
+  private intersectionObserver: IntersectionObserver | null = null;
+  private mutationObserver: MutationObserver | null = null;
+  private batchTimer: number | null = null;
+  private mutationTimer: number | null = null;
+  private statsTimer: number | null = null;
+  private flushing = false;
+
+  private scannedCount = 0;
+  private flaggedCount = 0;
+  private totalLatencyMs = 0;
+  private latencySamples = 0;
+  private readonly byCategory: Record<string, number> = {};
+
+  constructor() {
+    this.overlays = new CalmOverlayManager(this.settings, () => this.scheduleReportStats());
+  }
+
+  async start(): Promise<void> {
+    if (window.top !== window) {
+      // Avoid running duplicate heavy observers inside tiny tracking iframes
+      return;
+    }
+
+    const resp = (await chrome.runtime
+      .sendMessage({ type: 'GET_SETTINGS' } satisfies ExtensionMessage)
+      .catch(() => null)) as { ok?: boolean; settings?: CalmWebSettings } | null;
+
+    if (resp?.ok && resp.settings) {
+      this.settings = resp.settings;
+      this.overlays.updateSettings(this.settings);
+    }
+
+    chrome.runtime.onMessage.addListener((message: ExtensionMessage, _sender, sendResponse) => {
+      if (message.type === 'SETTINGS_UPDATED') {
+        this.handleSettingsUpdated(message.settings);
+        sendResponse({ ok: true });
+        return false;
+      }
+      if (message.type === 'TOGGLE_REVEAL_ALL') {
+        this.overlays.setAllRevealed(message.revealed);
+        sendResponse({ ok: true });
+        return false;
+      }
+      if (message.type === 'RESCAN_TAB') {
+        this.rescanPage();
+        sendResponse({ ok: true });
+        return false;
+      }
+      return false;
+    });
+
+    if (shouldScanDomain(location.hostname, this.settings)) {
+      this.activateScanning();
+    } else {
+      this.scheduleReportStats();
+    }
+  }
+
+  private handleSettingsUpdated(next: CalmWebSettings): void {
+    const prev = this.settings;
+    const prevActive = shouldScanDomain(location.hostname, prev);
+    const nextActive = shouldScanDomain(location.hostname, next);
+
+    const needsRescan =
+      prev.provider !== next.provider ||
+      prev.threshold !== next.threshold ||
+      prev.customContext !== next.customContext ||
+      JSON.stringify(prev.scanTypes) !== JSON.stringify(next.scanTypes) ||
+      JSON.stringify(prev.categories) !== JSON.stringify(next.categories) ||
+      JSON.stringify(prev.localBrowser) !== JSON.stringify(next.localBrowser) ||
+      JSON.stringify(prev.systemOneApi) !== JSON.stringify(next.systemOneApi);
+
+    this.settings = next;
+    this.overlays.updateSettings(next);
+
+    if (!nextActive) {
+      this.deactivateScanning();
+      this.overlays.clearAll();
+      this.resetTrackingState();
+      this.scheduleReportStats();
+      return;
+    }
+
+    if (!prevActive || needsRescan) {
+      this.rescanPage();
+    }
+  }
+
+  private activateScanning(): void {
+    if (!this.intersectionObserver) {
+      this.intersectionObserver = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            const el = entry.target as HTMLElement;
+            const id = el.getAttribute(TRACKED_ATTR);
+            if (!id) continue;
+            this.intersectionObserver?.unobserve(el);
+            const unit = this.unitMap.get(id);
+            if (unit) this.enqueueUnit(unit);
+          }
+        },
+        { rootMargin: '260px 0px 260px 0px', threshold: 0.01 },
+      );
+    }
+
+    if (!this.mutationObserver && document.body) {
+      this.mutationObserver = new MutationObserver((mutations) => {
+        const hasElementAdditions = mutations.some((m) => m.addedNodes.length > 0);
+        if (!hasElementAdditions) return;
+        if (this.mutationTimer !== null) window.clearTimeout(this.mutationTimer);
+        this.mutationTimer = window.setTimeout(() => {
+          this.mutationTimer = null;
+          if (shouldScanDomain(location.hostname, this.settings)) {
+            this.discover(document.body);
+          }
+        }, MUTATION_DEBOUNCE_MS);
+      });
+      this.mutationObserver.observe(document.body, { childList: true, subtree: true });
+    }
+
+    if (document.body) {
+      this.discover(document.body);
+    }
+  }
+
+  private deactivateScanning(): void {
+    this.intersectionObserver?.disconnect();
+    this.intersectionObserver = null;
+    this.mutationObserver?.disconnect();
+    this.mutationObserver = null;
+    if (this.batchTimer !== null) {
+      window.clearTimeout(this.batchTimer);
+      this.batchTimer = null;
+    }
+    if (this.mutationTimer !== null) {
+      window.clearTimeout(this.mutationTimer);
+      this.mutationTimer = null;
+    }
+  }
+
+  private resetTrackingState(): void {
+    for (const el of this.elementMap.values()) {
+      el.removeAttribute(TRACKED_ATTR);
+    }
+    this.elementMap.clear();
+    this.unitMap.clear();
+    this.queuedIds.clear();
+    this.pendingBatch.length = 0;
+    this.scannedCount = 0;
+    this.flaggedCount = 0;
+    this.totalLatencyMs = 0;
+    this.latencySamples = 0;
+    for (const key of Object.keys(this.byCategory)) {
+      delete this.byCategory[key];
+    }
+  }
+
+  private rescanPage(): void {
+    this.deactivateScanning();
+    this.overlays.clearAll();
+    this.resetTrackingState();
+    if (shouldScanDomain(location.hostname, this.settings)) {
+      this.activateScanning();
+    }
+    this.scheduleReportStats();
+  }
+
+  private discover(root: ParentNode): void {
+    const candidates = extractCandidates(root, this.settings, location.hostname);
+    for (const { element, unit } of candidates) {
+      this.elementMap.set(unit.id, element);
+      this.unitMap.set(unit.id, unit);
+      this.intersectionObserver?.observe(element);
+    }
+  }
+
+  private enqueueUnit(unit: ContentUnit): void {
+    if (this.queuedIds.has(unit.id)) return;
+    this.queuedIds.add(unit.id);
+    this.pendingBatch.push(unit);
+
+    if (this.pendingBatch.length >= BATCH_SIZE) {
+      void this.flushBatch();
+      return;
+    }
+
+    if (this.batchTimer === null) {
+      this.batchTimer = window.setTimeout(() => {
+        this.batchTimer = null;
+        void this.flushBatch();
+      }, BATCH_DEBOUNCE_MS);
+    }
+  }
+
+  private async flushBatch(): Promise<void> {
+    if (this.flushing || this.pendingBatch.length === 0) return;
+    if (!shouldScanDomain(location.hostname, this.settings)) {
+      this.pendingBatch.length = 0;
+      return;
+    }
+
+    this.flushing = true;
+    const units = this.pendingBatch.splice(0, BATCH_SIZE);
+
+    try {
+      const response = (await chrome.runtime.sendMessage({
+        type: 'CLASSIFY_BATCH',
+        units,
+      } satisfies ExtensionMessage)) as {
+        ok?: boolean;
+        results?: Record<string, DecisionResult>;
+      } | null;
+
+      if (response?.ok && response.results) {
+        for (const [id, decision] of Object.entries(response.results)) {
+          this.handleDecision(id, decision);
+        }
+      }
+    } catch {
+      // Extension context may reload during dev; ignore cleanly
+    } finally {
+      this.flushing = false;
+      this.scheduleReportStats();
+      if (this.pendingBatch.length > 0) {
+        void this.flushBatch();
+      }
+    }
+  }
+
+  private handleDecision(id: string, decision: DecisionResult): void {
+    const el = this.elementMap.get(id);
+    if (!el || !el.isConnected) return;
+
+    this.scannedCount += 1;
+    if (!decision.cached && decision.latencyMs > 0) {
+      this.totalLatencyMs += decision.latencyMs;
+      this.latencySamples += 1;
+    }
+
+    if (decision.flagged) {
+      this.flaggedCount += 1;
+      this.byCategory[decision.categoryLabel] = (this.byCategory[decision.categoryLabel] ?? 0) + 1;
+      this.overlays.applyFlag(id, el, decision);
+    }
+  }
+
+  private scheduleReportStats(): void {
+    if (this.statsTimer !== null) return;
+    this.statsTimer = window.setTimeout(() => {
+      this.statsTimer = null;
+      chrome.runtime
+        .sendMessage({
+          type: 'REPORT_PAGE_STATS',
+          stats: {
+            domain: location.hostname,
+            scanned: this.scannedCount,
+            flagged: this.flaggedCount,
+            revealed: this.overlays.getRevealedCount(),
+            byCategory: { ...this.byCategory },
+            avgLatencyMs:
+              this.latencySamples > 0 ? Math.round(this.totalLatencyMs / this.latencySamples) : 0,
+            lastUpdated: Date.now(),
+          },
+        } satisfies ExtensionMessage)
+        .catch(() => {});
+    }, 250);
+  }
+}
+
+const controller = new CalmWebPageController();
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => void controller.start(), { once: true });
+} else {
+  void controller.start();
+}

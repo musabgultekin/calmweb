@@ -1,0 +1,27 @@
+{
+  "name": "calmweb",
+  "version": "0.1.0",
+  "description": "Open-source Chromium extension that uses local and cloud System One decision models to protect emotional wellbeing on the web.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/build.mjs --watch",
+    "icons": "node scripts/generate-icons.mjs",
+    "build": "tsc --noEmit && node scripts/build.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "pack": "npm run build && cd dist && zip -r ../calmweb-extension.zip ."
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
+    "open-jev": "^0.1.2"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.1.33",
+    "esbuild": "^0.25.0",
+    "happy-dom": "^21.0.4",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}

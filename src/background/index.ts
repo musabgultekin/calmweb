@@ -1,0 +1,447 @@
+import { DecisionEngine } from '../decision/engine';
+import { DecisionCache, buildUnitCacheKey, computeDecisionConfigSignature } from '../shared/cache';
+import { loadSettings, resetSettings, saveSettings } from '../shared/storage';
+import type {
+  CalmWebSettings,
+  ContentUnit,
+  DecisionResult,
+  ExtensionMessage,
+  ModelStatus,
+  PageStats,
+} from '../shared/types';
+
+const OFFSCREEN_URL = 'offscreen.html';
+const MAX_IMAGE_BYTES = 1_500_000;
+
+const cache = new DecisionCache(1200, 30 * 60 * 1000);
+const inFlight = new Map<string, Promise<DecisionResult>>();
+const tabStats = new Map<number, PageStats>();
+
+let creatingOffscreen: Promise<void> | null = null;
+let latestModelStatus: ModelStatus = {
+  state: 'idle',
+  provider: 'local-browser',
+  model: 'kev-0.6b',
+  progress: 0,
+  updatedAt: Date.now(),
+};
+
+async function ensureOffscreenDocument(): Promise<void> {
+  const existing = await chrome.runtime.getContexts({
+    contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
+    documentUrls: [chrome.runtime.getURL(OFFSCREEN_URL)],
+  });
+  if (existing.length > 0) return;
+
+  if (creatingOffscreen) {
+    return creatingOffscreen;
+  }
+
+  creatingOffscreen = chrome.offscreen
+    .createDocument({
+      url: OFFSCREEN_URL,
+      reasons: [chrome.offscreen.Reason.WORKERS],
+      justification: 'Run local ONNX/WebGPU System One decision model inference for CalmWeb.',
+    })
+    .finally(() => {
+      creatingOffscreen = null;
+    });
+
+  return creatingOffscreen;
+}
+
+async function classifyViaOffscreen(
+  unit: ContentUnit,
+  settings: CalmWebSettings,
+): Promise<DecisionResult> {
+  await ensureOffscreenDocument();
+  const response = (await chrome.runtime.sendMessage({
+    type: 'OFFSCREEN_CLASSIFY',
+    target: 'offscreen',
+    unit,
+    settings,
+  } satisfies ExtensionMessage)) as { ok: boolean; result?: DecisionResult; error?: string };
+
+  if (!response?.ok || !response.result) {
+    throw new Error(response?.error || 'Local decision model failed to return a result.');
+  }
+  return response.result;
+}
+
+const engine = new DecisionEngine(classifyViaOffscreen);
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  const chunk = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+/**
+ * Fetches a cross-origin image in extension context (bypassing page CORS taint)
+ * when external multimodal System One image evaluation is enabled.
+ */
+async function enrichImageDataUrlIfNeeded(
+  unit: ContentUnit,
+  settings: CalmWebSettings,
+): Promise<ContentUnit> {
+  if (
+    settings.provider !== 'system-one-api' ||
+    !settings.systemOneApi.enableMultimodalImages ||
+    unit.imageDataUrl ||
+    !unit.imageUrl ||
+    !/^https?:\/\//i.test(unit.imageUrl)
+  ) {
+    return unit;
+  }
+
+  try {
+    const resp = await fetch(unit.imageUrl, { signal: AbortSignal.timeout(5000) });
+    if (!resp.ok) return unit;
+    const contentType = resp.headers.get('content-type') || 'image/jpeg';
+    if (!contentType.startsWith('image/')) return unit;
+    const buf = await resp.arrayBuffer();
+    if (buf.byteLength === 0 || buf.byteLength > MAX_IMAGE_BYTES) return unit;
+    const base64 = arrayBufferToBase64(buf);
+    const mime = contentType.split(';')[0].trim();
+    return { ...unit, imageDataUrl: `data:${mime};base64,${base64}` };
+  } catch {
+    return unit;
+  }
+}
+
+async function classifyWithCache(
+  unit: ContentUnit,
+  settings: CalmWebSettings,
+  bypassCache = false,
+): Promise<DecisionResult> {
+  const sig = computeDecisionConfigSignature(settings);
+  const key = buildUnitCacheKey(unit, sig);
+
+  if (settings.cacheEnabled && !bypassCache) {
+    const hit = cache.get(key);
+    if (hit) return hit;
+
+    const pending = inFlight.get(key);
+    if (pending) return pending;
+  }
+
+  const run = (async () => {
+    const prepared = await enrichImageDataUrlIfNeeded(unit, settings);
+    const result = await engine.classify(prepared, settings);
+    if (settings.cacheEnabled) {
+      cache.set(key, result);
+    }
+    if (settings.provider !== 'local-browser') {
+      latestModelStatus = {
+        state: 'ready',
+        provider: settings.provider,
+        model: result.model,
+        progress: 100,
+        updatedAt: Date.now(),
+      };
+    }
+    return result;
+  })();
+
+  if (settings.cacheEnabled && !bypassCache) {
+    inFlight.set(key, run);
+  }
+
+  try {
+    return await run;
+  } catch (err) {
+    if (settings.provider !== 'local-browser') {
+      latestModelStatus = {
+        state: 'error',
+        provider: settings.provider,
+        model:
+          settings.provider === 'system-one-api'
+            ? settings.systemOneApi.model
+            : settings.openaiCompatible.model,
+        progress: 0,
+        error: err instanceof Error ? err.message : String(err),
+        updatedAt: Date.now(),
+      };
+    }
+    throw err;
+  } finally {
+    inFlight.delete(key);
+  }
+}
+
+async function updateBadgeForTab(tabId: number): Promise<void> {
+  const stats = tabStats.get(tabId);
+  if (!stats) {
+    await chrome.action.setBadgeText({ tabId, text: '' }).catch(() => {});
+    return;
+  }
+  const text = stats.flagged > 0 ? (stats.flagged > 99 ? '99+' : String(stats.flagged)) : '';
+  await chrome.action.setBadgeBackgroundColor({ tabId, color: '#2b6cb0' }).catch(() => {});
+  await chrome.action.setBadgeText({ tabId, text }).catch(() => {});
+}
+
+async function broadcastSettingsUpdated(settings: CalmWebSettings): Promise<void> {
+  const tabs = await chrome.tabs.query({});
+  await Promise.all(
+    tabs.map((tab) => {
+      if (tab.id === undefined) return Promise.resolve();
+      return chrome.tabs
+        .sendMessage(tab.id, { type: 'SETTINGS_UPDATED', settings } satisfies ExtensionMessage)
+        .catch(() => {});
+    }),
+  );
+}
+
+async function getActiveTabId(): Promise<number | undefined> {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  return tab?.id;
+}
+
+chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendResponse) => {
+  if (!message || ('target' in message && message.target === 'offscreen')) {
+    return false;
+  }
+
+  switch (message.type) {
+    case 'OFFSCREEN_STATUS_UPDATE': {
+      latestModelStatus = message.status;
+      sendResponse({ ok: true });
+      return false;
+    }
+
+    case 'GET_SETTINGS': {
+      loadSettings()
+        .then((settings) => sendResponse({ ok: true, settings }))
+        .catch((err: unknown) =>
+          sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }),
+        );
+      return true;
+    }
+
+    case 'SAVE_SETTINGS': {
+      saveSettings(message.settings)
+        .then(async (settings) => {
+          if (settings.provider !== 'local-browser') {
+            // Release local GPU/WASM memory when user switches to external API
+            chrome.runtime
+              .sendMessage({ type: 'OFFSCREEN_DISPOSE', target: 'offscreen' } satisfies ExtensionMessage)
+              .catch(() => {});
+            latestModelStatus = {
+              state: 'idle',
+              provider: settings.provider,
+              model:
+                settings.provider === 'system-one-api'
+                  ? settings.systemOneApi.model
+                  : settings.openaiCompatible.model,
+              progress: 100,
+              updatedAt: Date.now(),
+            };
+          }
+          await broadcastSettingsUpdated(settings);
+          sendResponse({ ok: true, settings });
+        })
+        .catch((err: unknown) =>
+          sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }),
+        );
+      return true;
+    }
+
+    case 'RESET_SETTINGS': {
+      resetSettings()
+        .then(async (settings) => {
+          cache.clear();
+          await broadcastSettingsUpdated(settings);
+          sendResponse({ ok: true, settings });
+        })
+        .catch((err: unknown) =>
+          sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }),
+        );
+      return true;
+    }
+
+    case 'GET_MODEL_STATUS': {
+      loadSettings()
+        .then((settings) => {
+          if (settings.provider !== latestModelStatus.provider) {
+            const activeModel =
+              settings.provider === 'local-browser'
+                ? settings.localBrowser.modelPreset === 'custom'
+                  ? settings.localBrowser.customModelId || 'kev-0.6b'
+                  : settings.localBrowser.modelPreset
+                : settings.provider === 'system-one-api'
+                  ? settings.systemOneApi.model
+                  : settings.openaiCompatible.model;
+            latestModelStatus = {
+              state: 'idle',
+              provider: settings.provider,
+              model: activeModel,
+              progress: settings.provider === 'local-browser' ? 0 : 100,
+              updatedAt: Date.now(),
+            };
+          }
+          sendResponse({ ok: true, status: latestModelStatus, cacheSize: cache.size });
+        })
+        .catch((err: unknown) =>
+          sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }),
+        );
+      return true;
+    }
+
+    case 'PRELOAD_LOCAL_MODEL': {
+      loadSettings()
+        .then(async (settings) => {
+          if (settings.provider !== 'local-browser') {
+            sendResponse({ ok: true, status: latestModelStatus });
+            return;
+          }
+          await ensureOffscreenDocument();
+          const resp = (await chrome.runtime.sendMessage({
+            type: 'OFFSCREEN_PRELOAD',
+            target: 'offscreen',
+            settings,
+          } satisfies ExtensionMessage)) as { ok: boolean; status?: ModelStatus; error?: string };
+          if (resp?.status) latestModelStatus = resp.status;
+          sendResponse(resp ?? { ok: false, error: 'Offscreen preload failed.' });
+        })
+        .catch((err: unknown) =>
+          sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }),
+        );
+      return true;
+    }
+
+    case 'CLEAR_CACHE': {
+      cache.clear();
+      sendResponse({ ok: true, cacheSize: 0 });
+      return false;
+    }
+
+    case 'CLASSIFY_UNIT': {
+      loadSettings()
+        .then((settings) => classifyWithCache(message.unit, settings, Boolean(message.bypassCache)))
+        .then((result) => sendResponse({ ok: true, result }))
+        .catch((err: unknown) =>
+          sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }),
+        );
+      return true;
+    }
+
+    case 'CLASSIFY_BATCH': {
+      loadSettings()
+        .then(async (settings) => {
+          const results: Record<string, DecisionResult> = {};
+          const errors: Record<string, string> = {};
+          // Keep concurrency respectful: 1 for local GPU/WASM, up to 3 for external Decision API
+          const concurrency = settings.provider === 'local-browser' ? 1 : 3;
+          let idx = 0;
+
+          const worker = async () => {
+            while (idx < message.units.length) {
+              const unit = message.units[idx];
+              idx += 1;
+              try {
+                results[unit.id] = await classifyWithCache(unit, settings);
+              } catch (err) {
+                errors[unit.id] = err instanceof Error ? err.message : String(err);
+              }
+            }
+          };
+
+          await Promise.all(Array.from({ length: Math.min(concurrency, message.units.length) }, worker));
+          return { results, errors };
+        })
+        .then((payload) => sendResponse({ ok: true, ...payload }))
+        .catch((err: unknown) =>
+          sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }),
+        );
+      return true;
+    }
+
+    case 'TEST_PROVIDER': {
+      (async () => {
+        const settings = message.settingsOverride ?? (await loadSettings());
+        const unit: ContentUnit = {
+          id: 'sandbox-test',
+          kind: message.imageDataUrl ? 'image' : 'text',
+          text: message.text,
+          imageDataUrl: message.imageDataUrl,
+          pageDomain: 'sandbox.local',
+        };
+        const result = await classifyWithCache(unit, settings, true);
+        return result;
+      })()
+        .then((result) => sendResponse({ ok: true, result }))
+        .catch((err: unknown) =>
+          sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }),
+        );
+      return true;
+    }
+
+    case 'REPORT_PAGE_STATS': {
+      const tabId = sender.tab?.id;
+      if (tabId !== undefined) {
+        tabStats.set(tabId, { tabId, ...message.stats });
+        void updateBadgeForTab(tabId);
+      }
+      sendResponse({ ok: true });
+      return false;
+    }
+
+    case 'GET_PAGE_STATS': {
+      (async () => {
+        const tabId = message.tabId ?? (await getActiveTabId());
+        const stats = tabId !== undefined ? tabStats.get(tabId) ?? null : null;
+        sendResponse({ ok: true, stats, tabId });
+      })().catch((err: unknown) =>
+        sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }),
+      );
+      return true;
+    }
+
+    case 'TOGGLE_REVEAL_ALL': {
+      (async () => {
+        const tabId = message.tabId ?? (await getActiveTabId());
+        if (tabId !== undefined) {
+          await chrome.tabs.sendMessage(tabId, {
+            type: 'TOGGLE_REVEAL_ALL',
+            revealed: message.revealed,
+          } satisfies ExtensionMessage);
+        }
+        sendResponse({ ok: true });
+      })().catch((err: unknown) =>
+        sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }),
+      );
+      return true;
+    }
+
+    case 'RESCAN_TAB': {
+      (async () => {
+        const tabId = message.tabId ?? (await getActiveTabId());
+        if (tabId !== undefined) {
+          await chrome.tabs.sendMessage(tabId, { type: 'RESCAN_TAB' } satisfies ExtensionMessage);
+        }
+        sendResponse({ ok: true });
+      })().catch((err: unknown) =>
+        sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }),
+      );
+      return true;
+    }
+
+    default:
+      return false;
+  }
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  tabStats.delete(tabId);
+});
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (changeInfo.status === 'loading') {
+    tabStats.delete(tabId);
+    void updateBadgeForTab(tabId);
+  }
+});
