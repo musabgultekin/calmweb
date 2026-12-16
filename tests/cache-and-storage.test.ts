@@ -104,10 +104,13 @@ describe('Domain matching and settings sanitization', () => {
     const merged = mergeWithDefaults({
       threshold: 99,
       blurStrengthPx: -5,
+      batchSize: 99,
       allowlist: ['https://WWW.GitHub.com/user/repo ', ''],
     });
     expect(merged.threshold).toBe(0.95);
     expect(merged.blurStrengthPx).toBe(4);
+    expect(merged.batchingEnabled).toBe(true);
+    expect(merged.batchSize).toBe(16);
     expect(merged.allowlist).toEqual(['github.com']);
   });
 });

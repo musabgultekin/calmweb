@@ -276,6 +276,205 @@ async function classifyWithCache(
   }
 }
 
+async function classifyBatchWithCache(
+  units: ContentUnit[],
+  settings: CalmWebSettings,
+): Promise<{ results: Record<string, DecisionResult>; errors: Record<string, string> }> {
+  const results: Record<string, DecisionResult> = {};
+  const errors: Record<string, string> = {};
+  if (units.length === 0) return { results, errors };
+
+  const sig = computeDecisionConfigSignature(settings);
+  const inFlightAwaits: Array<Promise<void>> = [];
+  // Group identical uncached units by cache key so duplicates in one batch are sent once
+  const uncachedByKey = new Map<string, { primary: ContentUnit; unitIds: string[] }>();
+
+  for (const unit of units) {
+    const key = buildUnitCacheKey(unit, sig);
+    if (settings.cacheEnabled) {
+      const hit = cache.get(key);
+      if (hit) {
+        const updated = reapplyThreshold(hit, settings);
+        results[unit.id] = updated;
+        if (settings.debugMode) {
+          pushDebugLog(
+            'background',
+            'info',
+            `Cache HIT (${updated.flagged ? 'FLAGGED' : 'SAFE'} ${Math.round(updated.score * 100)}%)`,
+            {
+              kind: unit.kind,
+              domain: unit.pageDomain,
+              category: updated.categoryId,
+              snippet: unit.text.trim().replace(/\s+/g, ' ').slice(0, 72),
+            },
+            true,
+          );
+        }
+        continue;
+      }
+
+      const pending = inFlight.get(key);
+      if (pending) {
+        inFlightAwaits.push(
+          pending
+            .then((res) => {
+              results[unit.id] = reapplyThreshold(res, settings);
+            })
+            .catch((err) => {
+              errors[unit.id] = err instanceof Error ? err.message : String(err);
+            }),
+        );
+        continue;
+      }
+    }
+
+    const existing = uncachedByKey.get(key);
+    if (existing) {
+      existing.unitIds.push(unit.id);
+    } else {
+      uncachedByKey.set(key, { primary: unit, unitIds: [unit.id] });
+    }
+  }
+
+  const uncachedGroups = Array.from(uncachedByKey.entries());
+
+  // Use native multi-item single-request batching when enabled & supported
+  if (settings.batchingEnabled && uncachedGroups.length > 1 && engine.supportsNativeBatch(settings)) {
+    const chunkSize = Math.max(2, Math.min(16, settings.batchSize || 8));
+
+    for (let offset = 0; offset < uncachedGroups.length; offset += chunkSize) {
+      const chunk = uncachedGroups.slice(offset, offset + chunkSize);
+
+      // Register inFlight promises per cache key so concurrent tabs deduplicate cleanly
+      const resolvers = new Map<
+        string,
+        { resolve: (r: DecisionResult) => void; reject: (e: unknown) => void }
+      >();
+      if (settings.cacheEnabled) {
+        for (const [key] of chunk) {
+          const promise = new Promise<DecisionResult>((resolve, reject) => {
+            resolvers.set(key, { resolve, reject });
+          });
+          inFlight.set(key, promise);
+        }
+      }
+
+      try {
+        const preparedUnits = await Promise.all(
+          chunk.map(([, group]) => enrichImageDataUrlIfNeeded(group.primary, settings)),
+        );
+        const batchResults = await engine.classifyBatch(preparedUnits, settings);
+
+        let flaggedInChunk = 0;
+        let sharedLatency = 0;
+        let modelName = getConfiguredModelName(settings);
+
+        chunk.forEach(([key, group], idx) => {
+          const decision = batchResults[idx];
+          if (!decision) {
+            const missErr = new Error('Missing item decision in batch response.');
+            resolvers.get(key)?.reject(missErr);
+            for (const uid of group.unitIds) errors[uid] = missErr.message;
+            return;
+          }
+
+          if (settings.cacheEnabled) {
+            cache.set(key, decision);
+          }
+          resolvers.get(key)?.resolve(decision);
+          for (const uid of group.unitIds) {
+            results[uid] = decision;
+          }
+          if (decision.flagged) flaggedInChunk += 1;
+          sharedLatency = decision.latencyMs;
+          modelName = decision.model;
+        });
+
+        latestModelStatus = {
+          state: 'ready',
+          provider: settings.provider,
+          model: modelName,
+          progress: 100,
+          updatedAt: Date.now(),
+        };
+
+        if (settings.debugMode) {
+          pushDebugLog(
+            'background',
+            'info',
+            `Batch classified ${chunk.length} items in 1 API call (${sharedLatency}ms · ~${Math.round(sharedLatency / chunk.length)}ms/item · ${flaggedInChunk} flagged)`,
+            {
+              provider: settings.provider,
+              model: modelName,
+              domain: chunk[0][1].primary.pageDomain,
+              items: chunk.map(([, g], idx) => ({
+                kind: g.primary.kind,
+                flagged: batchResults[idx]?.flagged ?? false,
+                score: Math.round((batchResults[idx]?.score ?? 0) * 100),
+                category: batchResults[idx]?.categoryId ?? 'safe',
+                snippet: g.primary.text.trim().replace(/\s+/g, ' ').slice(0, 56),
+              })),
+            },
+            true,
+          );
+        }
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        for (const [key, group] of chunk) {
+          resolvers.get(key)?.reject(err);
+          for (const uid of group.unitIds) errors[uid] = errMsg;
+        }
+        if (settings.debugMode) {
+          pushDebugLog(
+            'background',
+            'error',
+            `Batch classification error (${settings.provider}/${getConfiguredModelName(settings)}, ${chunk.length} items): ${errMsg}`,
+            undefined,
+            true,
+          );
+        }
+        latestModelStatus = {
+          state: 'error',
+          provider: settings.provider,
+          model: getConfiguredModelName(settings),
+          progress: 0,
+          error: errMsg,
+          updatedAt: Date.now(),
+        };
+      } finally {
+        for (const [key] of chunk) {
+          inFlight.delete(key);
+        }
+      }
+    }
+  } else if (uncachedGroups.length > 0) {
+    // Per-item path (batching disabled, single uncached item, local browser, or OpenAI-compatible)
+    const concurrency = settings.provider === 'local-browser' ? 1 : 3;
+    let idx = 0;
+
+    const worker = async () => {
+      while (idx < uncachedGroups.length) {
+        const [, group] = uncachedGroups[idx];
+        idx += 1;
+        try {
+          const decision = await classifyWithCache(group.primary, settings);
+          for (const uid of group.unitIds) results[uid] = decision;
+        } catch (err) {
+          const errMsg = err instanceof Error ? err.message : String(err);
+          for (const uid of group.unitIds) errors[uid] = errMsg;
+        }
+      }
+    };
+
+    await Promise.all(
+      Array.from({ length: Math.min(concurrency, uncachedGroups.length) }, worker),
+    );
+  }
+
+  await Promise.all(inFlightAwaits);
+  return { results, errors };
+}
+
 async function updateBadgeForTab(tabId: number): Promise<void> {
   const stats = tabStats.get(tabId);
   if (!stats) {
@@ -440,28 +639,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
 
     case 'CLASSIFY_BATCH': {
       loadSettings()
-        .then(async (settings) => {
-          const results: Record<string, DecisionResult> = {};
-          const errors: Record<string, string> = {};
-          // Keep concurrency respectful: 1 for local GPU/WASM, up to 3 for external Decision API
-          const concurrency = settings.provider === 'local-browser' ? 1 : 3;
-          let idx = 0;
-
-          const worker = async () => {
-            while (idx < message.units.length) {
-              const unit = message.units[idx];
-              idx += 1;
-              try {
-                results[unit.id] = await classifyWithCache(unit, settings);
-              } catch (err) {
-                errors[unit.id] = err instanceof Error ? err.message : String(err);
-              }
-            }
-          };
-
-          await Promise.all(Array.from({ length: Math.min(concurrency, message.units.length) }, worker));
-          return { results, errors };
-        })
+        .then((settings) => classifyBatchWithCache(message.units, settings))
         .then((payload) => sendResponse({ ok: true, ...payload }))
         .catch((err: unknown) =>
           sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }),

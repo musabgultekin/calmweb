@@ -289,6 +289,9 @@ function renderAllFields(): void {
   el<HTMLInputElement>('global-threshold').value = String(pct);
   el<HTMLElement>('global-threshold-label').textContent = `${pct}%`;
   el<HTMLInputElement>('cache-enabled').checked = settings.cacheEnabled;
+  el<HTMLInputElement>('batching-enabled').checked = settings.batchingEnabled;
+  el<HTMLSelectElement>('batch-size').value = String(settings.batchSize);
+  el<HTMLElement>('batch-size-wrap').hidden = !settings.batchingEnabled;
   el<HTMLInputElement>('debug-mode').checked = settings.debugMode;
   el<HTMLDivElement>('debug-log-card').hidden = !settings.debugMode;
   el<HTMLInputElement>('custom-context').value = settings.customContext;
@@ -635,6 +638,15 @@ function wireHandlers(): void {
   });
   el<HTMLInputElement>('cache-enabled').addEventListener('change', (e) => {
     settings.cacheEnabled = (e.target as HTMLInputElement).checked;
+    void persist();
+  });
+  el<HTMLInputElement>('batching-enabled').addEventListener('change', (e) => {
+    settings.batchingEnabled = (e.target as HTMLInputElement).checked;
+    el<HTMLElement>('batch-size-wrap').hidden = !settings.batchingEnabled;
+    void persist(settings.batchingEnabled ? 'Multi-item batching enabled' : 'Multi-item batching disabled');
+  });
+  el<HTMLSelectElement>('batch-size').addEventListener('change', (e) => {
+    settings.batchSize = Number((e.target as HTMLSelectElement).value) || 8;
     void persist();
   });
   el<HTMLButtonElement>('clear-cache-btn').addEventListener('click', async () => {

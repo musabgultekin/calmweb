@@ -134,6 +134,9 @@ export function mergeWithDefaults(partial: unknown): CalmWebSettings {
     allowlist: input.allowlist ? sanitizeDomainList(input.allowlist) : [...d.allowlist],
     blocklist: input.blocklist ? sanitizeDomainList(input.blocklist) : [...d.blocklist],
     cacheEnabled: typeof input.cacheEnabled === 'boolean' ? input.cacheEnabled : d.cacheEnabled,
+    batchingEnabled:
+      typeof input.batchingEnabled === 'boolean' ? input.batchingEnabled : d.batchingEnabled,
+    batchSize: clamp(Math.round(Number(input.batchSize ?? d.batchSize)), 2, 16),
     debugMode: typeof input.debugMode === 'boolean' ? input.debugMode : d.debugMode,
     customContext: typeof input.customContext === 'string' ? input.customContext.trim().slice(0, 400) : '',
   };

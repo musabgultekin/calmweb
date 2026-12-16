@@ -10,8 +10,8 @@ import type {
 import { TRACKED_ATTR, extractCandidates } from './extractor';
 import { CalmOverlayManager } from './overlay';
 
-const BATCH_SIZE = 4;
-const BATCH_DEBOUNCE_MS = 160;
+const DEFAULT_FALLBACK_BATCH_SIZE = 4;
+const BATCH_DEBOUNCE_MS = 180;
 const MUTATION_DEBOUNCE_MS = 380;
 
 class CalmWebPageController {
@@ -304,12 +304,23 @@ class CalmWebPageController {
     }
   }
 
+  private getTargetBatchSize(): number {
+    if (this.settings.batchingEnabled) {
+      return Math.max(2, Math.min(16, this.settings.batchSize || 8));
+    }
+    return DEFAULT_FALLBACK_BATCH_SIZE;
+  }
+
   private enqueueUnit(unit: ContentUnit): void {
     if (this.queuedIds.has(unit.id)) return;
     this.queuedIds.add(unit.id);
     this.pendingBatch.push(unit);
 
-    if (this.pendingBatch.length >= BATCH_SIZE) {
+    if (this.pendingBatch.length >= this.getTargetBatchSize()) {
+      if (this.batchTimer !== null) {
+        window.clearTimeout(this.batchTimer);
+        this.batchTimer = null;
+      }
       void this.flushBatch();
       return;
     }
@@ -330,7 +341,7 @@ class CalmWebPageController {
     }
 
     this.flushing = true;
-    const units = this.pendingBatch.splice(0, BATCH_SIZE);
+    const units = this.pendingBatch.splice(0, this.getTargetBatchSize());
 
     try {
       const response = (await chrome.runtime.sendMessage({

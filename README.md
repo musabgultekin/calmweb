@@ -97,8 +97,8 @@ npm run build
 | **Local Browser** | `kev-4b` (`onnx-community/kev-4b-ONNX`) | On-device WebGPU | Highest local accuracy (~2.3 GB, capable GPU recommended). |
 | **Local Browser** | `nli-fast` (`DeBERTa-v3-xsmall`) / `nli-tiny` (`MobileBERT`) | On-device WASM / WebGPU | Ultra-lightweight (~25–70 MB) zero-shot fallback for modest laptops. |
 | **Local Vision** *(Optional)* | `CLIP ViT-B/32` / `SigLIP2 Base` | On-device WebGPU / WASM | Evaluates image pixels & video thumbnails locally. |
-| **Gemini Decisions API** | **Google `gemini-decision-2`** / `gemini-decision-1` | Google AI Studio (`v1beta/decisions`) | Frontier multimodal decision model (~120–170ms, 262K context, 0 output tokens, native inline images). |
-| **Decision API** | **TypeSafe AI — Jev** (`https://api.typesafe.ai/v1/systemone`) | Cloud API | Frontier System One model (`jev-latest`). Supports multimodal images via `TypeSafe-Danger-Zone-Images`. |
+| **Gemini Decisions API** | **Google `gemini-decision-2`** / `gemini-decision-1` | Google AI Studio (`v1beta/decisions`) | Frontier multimodal decision model (~120–170ms, 262K context, 0 output tokens, native inline images, multi-item batching). |
+| **Decision API** | **TypeSafe AI — Jev** (`https://api.typesafe.ai/v1/systemone`) | Cloud API | Frontier System One model (`jev-latest`). Supports multimodal images via `TypeSafe-Danger-Zone-Images` and multi-item batching. |
 | **Decision API** | **Local `jevos`** (`http://127.0.0.1:8017/v1/systemone`) | Localhost server | Self-hosted wire-compatible Jev server (`feder-cr/jev`). No API key needed. |
 | **Decision API** | **OpenRouter System One** (`https://openrouter.ai/api/v1/systemone`) | Cloud gateway | Access System One models with an OpenRouter key. |
 | **OpenAI-Compatible** | Ollama, LM Studio, OpenAI, Groq, etc. | Localhost or Cloud | Structured JSON classifier for any chat completions endpoint. |

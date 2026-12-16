@@ -12,8 +12,8 @@ export type LocalClassifyBridge = (
  * Unified Decision Engine router.
  * Dispatches content evaluation to whichever backend the user configured:
  * 1. Local in-browser System One / NLI / Vision models (via Offscreen Document bridge)
- * 2. Google Gemini Decisions API (`gemini-decision-2`, `gemini-decision-1`)
- * 3. External or self-hosted System One Decision API (TypeSafe Jev, OpenRouter, local jevos)
+ * 2. Google Gemini Decisions API (`gemini-decision-2`, `gemini-decision-1`) — native multi-item batching
+ * 3. External or self-hosted System One Decision API (TypeSafe Jev, OpenRouter, local jevos) — native multi-item batching
  * 4. OpenAI-compatible structured JSON endpoint (Ollama, LM Studio, OpenAI, etc.)
  */
 export class DecisionEngine {
@@ -22,6 +22,10 @@ export class DecisionEngine {
   private readonly openAiProvider = new OpenAiCompatibleProvider();
 
   constructor(private readonly localBridge: LocalClassifyBridge) {}
+
+  supportsNativeBatch(settings: CalmWebSettings): boolean {
+    return settings.provider === 'gemini-decisions' || settings.provider === 'system-one-api';
+  }
 
   async classify(unit: ContentUnit, settings: CalmWebSettings): Promise<DecisionResult> {
     switch (settings.provider) {
@@ -36,5 +40,21 @@ export class DecisionEngine {
       default:
         throw new Error(`Unsupported decision provider: ${String(settings.provider)}`);
     }
+  }
+
+  async classifyBatch(units: ContentUnit[], settings: CalmWebSettings): Promise<DecisionResult[]> {
+    if (units.length === 0) return [];
+    if (!settings.batchingEnabled || units.length === 1 || !this.supportsNativeBatch(settings)) {
+      const results: DecisionResult[] = [];
+      for (const unit of units) {
+        results.push(await this.classify(unit, settings));
+      }
+      return results;
+    }
+
+    if (settings.provider === 'gemini-decisions') {
+      return this.geminiDecisionsProvider.classifyBatch(units, settings);
+    }
+    return this.systemOneProvider.classifyBatch(units, settings);
   }
 }

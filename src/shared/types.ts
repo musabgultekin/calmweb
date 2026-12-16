@@ -107,6 +107,10 @@ export interface CalmWebSettings {
   allowlist: string[];
   blocklist: string[];
   cacheEnabled: boolean;
+  /** Combine multiple visible items into one multi-question Decision API call (cheaper & faster). */
+  batchingEnabled: boolean;
+  /** Maximum items combined in a single Decision API call (2 - 16). */
+  batchSize: number;
   /** Enables verbose console & in-extension diagnostic logging (never logs API keys). */
   debugMode: boolean;
   /** Custom framing instruction appended to the decision prompt (optional). */

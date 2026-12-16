@@ -327,6 +327,30 @@
                 <small class="muted" id="cache-stats">0 cached items</small>
               </div>
 
+              <div class="field">
+                <span>Multi-Item Batching</span>
+                <label class="inline-check">
+                  <input type="checkbox" id="batching-enabled" />
+                  <span>Combine multiple visible items into 1 Decision API call</span>
+                </label>
+                <small class="muted">
+                  Shares category definitions once per batch (~2–3× fewer tokens &amp; fewer requests on Gemini
+                  Decisions and System One APIs).
+                </small>
+              </div>
+
+              <label class="field" id="batch-size-wrap">
+                <span>Max Items per Batch</span>
+                <select id="batch-size">
+                  <option value="4">4 items</option>
+                  <option value="6">6 items</option>
+                  <option value="8">8 items (Recommended)</option>
+                  <option value="12">12 items</option>
+                  <option value="16">16 items</option>
+                </select>
+                <small class="muted">Larger batches lower per-item token cost; smaller batches paint faster.</small>
+              </label>
+
               <label class="field span-2">
                 <span>Custom Personal Context (Optional)</span>
                 <input

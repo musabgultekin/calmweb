@@ -298,6 +298,8 @@ export const DEFAULT_SETTINGS: CalmWebSettings = {
   allowlist: ['localhost', '127.0.0.1', 'mail.google.com', 'docs.google.com', 'github.com'],
   blocklist: ['x.com', 'twitter.com', 'reddit.com', 'news.ycombinator.com', 'youtube.com'],
   cacheEnabled: true,
+  batchingEnabled: true,
+  batchSize: 8,
   debugMode: false,
   customContext: '',
 };

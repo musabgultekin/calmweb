@@ -14,6 +14,13 @@ export const INTENSITY_LEVELS = [
   'strongly provocative, hateful, or ragebait',
 ] as const;
 
+export const COMPACT_INTENSITY_LEVELS = [
+  'neutral/positive',
+  'mildly negative',
+  'clearly negative',
+  'strongly provocative',
+] as const;
+
 export interface DecisionQuestionSpec {
   noulInstructions: string;
   scoreInstructions: string;
@@ -206,6 +213,55 @@ export function reapplyThreshold(
     },
   );
   return { ...updated, cached: result.cached };
+}
+
+/**
+ * Shared rubric header placed once at the top of a multi-item batch input so category
+ * descriptions don't have to be repeated inside every item's choice question (~2-3x fewer tokens).
+ */
+export function buildSharedRubricHeader(settings: CalmWebSettings): string {
+  const enabled = getEnabledCategories(settings);
+  const lines: string[] = [
+    'Category definitions for evaluating each numbered web content item below:',
+  ];
+  for (const cat of enabled) {
+    lines.push(`- ${cat.id}: ${cat.label} — ${cat.description}`);
+  }
+  lines.push(
+    '- safe: Neutral, informative, constructive, educational, everyday, humorous, or emotionally positive content.',
+  );
+  if (settings.customContext) {
+    lines.push(`Additional user preference: ${settings.customContext}`);
+  }
+  return lines.join('\n');
+}
+
+export function buildCompactChoiceCriteria(settings: CalmWebSettings): Record<string, string> {
+  const enabled = getEnabledCategories(settings);
+  const criteria: Record<string, string> = {};
+  for (const cat of enabled) {
+    criteria[cat.id] = cat.label;
+  }
+  criteria.safe = 'Safe';
+  return criteria;
+}
+
+export function formatBatchItemBlock(
+  index: number,
+  unit: ContentUnit,
+  settings: CalmWebSettings,
+): string {
+  const cleaned = unit.text.trim().replace(/\s+/g, ' ').slice(0, settings.maxTextLength);
+  const headerParts = [`Item ${index}`, unit.kind];
+  if (unit.pageDomain) headerParts.push(unit.pageDomain);
+  const lines = [`[${headerParts.join(' | ')}]`];
+  if (unit.sourceUrl && unit.kind === 'link') {
+    lines.push(`Link: ${unit.sourceUrl.slice(0, 140)}`);
+  }
+  if (cleaned) {
+    lines.push(cleaned);
+  }
+  return lines.join('\n');
 }
 
 /**

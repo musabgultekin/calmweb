@@ -275,4 +275,98 @@ describe('GeminiDecisionsProvider (Google Gemini Decision 2 / 1)', () => {
       ),
     ).rejects.toThrow(/API key is required/i);
   });
+
+  it('batches multiple items (including images) into a single /v1beta/decisions call', async () => {
+    const mockFetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      expect(body.model).toBe('gemini-decision-2');
+      expect(Array.isArray(body.input)).toBe(true);
+      // Shared rubric + Item 0 text + Item 1 text + Item 1 image
+      expect(body.input.some((b: { type: string }) => b.type === 'image')).toBe(true);
+      expect(body.questions.i0_noul.type).toBe('noul');
+      expect(body.questions.i1_choice.type).toBe('choice');
+      expect(body.questions.i1_choice.criteria.safe).toBe('Safe');
+
+      return new Response(
+        JSON.stringify({
+          answers: {
+            i0_noul: { type: 'noul', noul: 0.95 },
+            i0_score: { type: 'score', score: 2.7 },
+            i0_choice: { type: 'choice', choice: 'ragebait', probabilities: { ragebait: 0.9, safe: 0.02 } },
+            i1_noul: { type: 'noul', noul: 0.04 },
+            i1_score: { type: 'score', score: 0.05 },
+            i1_choice: { type: 'choice', choice: 'safe', probabilities: { safe: 0.97, ragebait: 0.01 } },
+          },
+        }),
+        { status: 200 },
+      );
+    });
+    globalThis.fetch = mockFetch as unknown as typeof fetch;
+
+    const provider = new GeminiDecisionsProvider();
+    const results = await provider.classifyBatch(
+      [
+        { id: 'b0', kind: 'text', text: 'Outrage bait post designed to make you furious!' },
+        { id: 'b1', kind: 'image', text: 'Peaceful mountain lake', imageDataUrl: 'data:image/png;base64,CCCC' },
+      ],
+      {
+        ...DEFAULT_SETTINGS,
+        provider: 'gemini-decisions',
+        geminiDecisions: { ...DEFAULT_SETTINGS.geminiDecisions, apiKey: 'AIza-test-key' },
+      },
+    );
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(results).toHaveLength(2);
+    expect(results[0].flagged).toBe(true);
+    expect(results[0].categoryId).toBe('ragebait');
+    expect(results[0].modality).toBe('text');
+    expect(results[1].flagged).toBe(false);
+    expect(results[1].categoryId).toBe('safe');
+    expect(results[1].modality).toBe('multimodal');
+  });
+});
+
+describe('SystemOneApiProvider batching', () => {
+  it('batches multiple items into a single /v1/systemone call', async () => {
+    const mockFetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      expect(typeof body.state).toBe('string');
+      expect(body.state).toContain('[Item 0 | text]');
+      expect(body.state).toContain('[Item 1 | text]');
+      expect(body.questions.i0_choice.type).toBe('choice');
+      expect(body.questions.i1_noul.type).toBe('noul');
+
+      return new Response(
+        JSON.stringify({
+          model: 'jev-1.14.0',
+          answers: {
+            i0_noul: { type: 'noul', noul: 0.92 },
+            i0_score: { type: 'score', score: 2.5 },
+            i0_choice: { type: 'choice', choice: 'anger', probabilities: { anger: 0.85, safe: 0.03 } },
+            i1_noul: { type: 'noul', noul: 0.06 },
+            i1_score: { type: 'score', score: 0.1 },
+            i1_choice: { type: 'choice', choice: 'safe', probabilities: { safe: 0.95 } },
+          },
+        }),
+        { status: 200 },
+      );
+    });
+    globalThis.fetch = mockFetch as unknown as typeof fetch;
+
+    const provider = new SystemOneApiProvider();
+    const results = await provider.classifyBatch(
+      [
+        { id: 's0', kind: 'text', text: 'Furious hostile rant attacking everyone!' },
+        { id: 's1', kind: 'text', text: 'Nice summary of new CSS grid features.' },
+      ],
+      { ...DEFAULT_SETTINGS, provider: 'system-one-api' },
+    );
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(results[0].flagged).toBe(true);
+    expect(results[0].categoryId).toBe('anger');
+    expect(results[1].flagged).toBe(false);
+    expect(results[1].categoryId).toBe('safe');
+  });
 });
