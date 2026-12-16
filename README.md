@@ -20,7 +20,7 @@
 
 The modern web is optimized to hijack your nervous system with ragebait, doomscrolling, outrage loops, and manufactured despair. Traditional content blockers rely on brittle keyword blacklists that break constantly—blocking a constructive discussion about *"solving anger in games"* while letting subtle ragebait slip right through.
 
-**CalmWeb** replaces keyword rules with a **System One decision model** running locally in your browser (or via any Decision API like **TypeSafe AI's Jev** or a self-hosted **jevos** server). Visible text, links, images, and videos are evaluated in a single forward pass—and flagged content is gently **blurred** (click to reveal), **hidden**, or **replaced** with a calm card.
+**CalmWeb** replaces keyword rules with a **System One decision model** running locally in your browser (or via external Decision APIs like **Google Gemini Decision 2**, **TypeSafe AI's Jev**, or a self-hosted **jevos** server). Visible text, links, images, and videos are evaluated in a single forward pass—and flagged content is gently **blurred** (click to reveal), **hidden**, or **replaced** with a calm card.
 
 <p align="center">
   <img src="docs/screenshots/demo-blur.png" width="49%" alt="CalmWeb blur shield with reveal pill" />
@@ -54,8 +54,8 @@ Because `safe` competes directly against the emotion categories and all three pr
 ## Features
 
 - **Local-First System One Inference (Default):** Runs `kev-0.6b` (via [`open-jev`](https://github.com/nico-martin/open-jev) & Transformers.js) directly in your browser using **WebGPU** with automatic **WebAssembly** fallback. Zero accounts, zero API keys, zero data leaving your machine.
-- **Pluggable Decision Backends:** Switch anytime between multiple local ONNX models, **TypeSafe AI Jev** (`/v1/systemone`), **OpenRouter System One**, self-hosted local **`jevos`**, or any **OpenAI-compatible** endpoint (Ollama, LM Studio, OpenAI, Groq).
-- **Multi-Content Coverage:** Scans visible posts, articles, comments, links, images (alt text, captions, plus optional local **CLIP / SigLIP2** vision or **Jev** multimodal image analysis), and videos (titles, captions, thumbnails/frames).
+- **Pluggable Decision Backends:** Switch anytime between multiple local ONNX models, **Google Gemini Decision 2** (`/v1beta/decisions`, native multimodal, 0 output tokens), **TypeSafe AI Jev** (`/v1/systemone`), **OpenRouter System One**, self-hosted local **`jevos`**, or any **OpenAI-compatible** endpoint (Ollama, LM Studio, OpenAI, Groq).
+- **Multi-Content Coverage:** Scans visible posts, articles, comments, links, images (alt text, captions, plus optional local **CLIP / SigLIP2** vision, **Gemini Decision 2** native multimodal images, or **Jev** multimodal image analysis), and videos (titles, captions, thumbnails/frames).
 - **Non-Invasive Treatments:** Choose **Blur** (frosted glass pill with category, confidence %, and one-click *Reveal* / *Re-shield*), **Hide**, or **Replace** (calming quotes, custom message, or minimal banner). Rendered in an isolated Shadow DOM overlay layer—never breaks React/Vue/Next.js page layouts.
 - **Fully Configurable Emotions:** Customize all 7 built-in emotional categories (*Ragebait & Provocation, Anger & Hatred, Frustration & Toxicity, Depression & Sadness, Fear & Doomscrolling, Disgust & Contempt, Hopelessness & Despair*), tune per-category thresholds, or **add your own zero-shot categories** (e.g., *Political Conflict*, *Spoilers*).
 - **Built-in Live Decision Sandbox:** Paste any post or drop an image in Settings to inspect the exact `noul`, `score`, and `choice` probabilities before browsing.
@@ -97,6 +97,7 @@ npm run build
 | **Local Browser** | `kev-4b` (`onnx-community/kev-4b-ONNX`) | On-device WebGPU | Highest local accuracy (~2.3 GB, capable GPU recommended). |
 | **Local Browser** | `nli-fast` (`DeBERTa-v3-xsmall`) / `nli-tiny` (`MobileBERT`) | On-device WASM / WebGPU | Ultra-lightweight (~25–70 MB) zero-shot fallback for modest laptops. |
 | **Local Vision** *(Optional)* | `CLIP ViT-B/32` / `SigLIP2 Base` | On-device WebGPU / WASM | Evaluates image pixels & video thumbnails locally. |
+| **Gemini Decisions API** | **Google `gemini-decision-2`** / `gemini-decision-1` | Google AI Studio (`v1beta/decisions`) | Frontier multimodal decision model (~120–170ms, 262K context, 0 output tokens, native inline images). |
 | **Decision API** | **TypeSafe AI — Jev** (`https://api.typesafe.ai/v1/systemone`) | Cloud API | Frontier System One model (`jev-latest`). Supports multimodal images via `TypeSafe-Danger-Zone-Images`. |
 | **Decision API** | **Local `jevos`** (`http://127.0.0.1:8017/v1/systemone`) | Localhost server | Self-hosted wire-compatible Jev server (`feder-cr/jev`). No API key needed. |
 | **Decision API** | **OpenRouter System One** (`https://openrouter.ai/api/v1/systemone`) | Cloud gateway | Access System One models with an OpenRouter key. |
@@ -116,10 +117,11 @@ Webpage (content.js)
 Background Service Worker (background.js)
   ├─ LRU Decision Cache + in-flight deduplication
   └─ DecisionEngine router
-       ├─ Local Browser ──▶ MV3 Offscreen Document (offscreen.js)
-       │                     └─ open-jev / Transformers.js + bundled local ORT WASM / WebGPU
-       ├─ System One API ─▶ POST /v1/systemone (TypeSafe Jev / OpenRouter / local jevos)
-       └─ OpenAI-Compat ──▶ POST /v1/chat/completions (Ollama / LM Studio / OpenAI)
+       ├─ Local Browser ────▶ MV3 Offscreen Document (offscreen.js)
+       │                       └─ open-jev / Transformers.js + bundled local ORT WASM / WebGPU
+       ├─ Gemini Decisions ─▶ POST /v1beta/decisions (Google gemini-decision-2 / 1, native multimodal)
+       ├─ System One API ───▶ POST /v1/systemone (TypeSafe Jev / OpenRouter / local jevos)
+       └─ OpenAI-Compat ────▶ POST /v1/chat/completions (Ollama / LM Studio / OpenAI)
 ```
 
 ---

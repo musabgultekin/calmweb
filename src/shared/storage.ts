@@ -89,6 +89,7 @@ export function mergeWithDefaults(partial: unknown): CalmWebSettings {
     categories: sanitizeCategories(input.categories),
     provider:
       input.provider === 'local-browser' ||
+      input.provider === 'gemini-decisions' ||
       input.provider === 'system-one-api' ||
       input.provider === 'openai-compatible'
         ? input.provider
@@ -96,6 +97,21 @@ export function mergeWithDefaults(partial: unknown): CalmWebSettings {
     localBrowser: {
       ...d.localBrowser,
       ...(input.localBrowser ?? {}),
+    },
+    geminiDecisions: {
+      ...d.geminiDecisions,
+      ...(input.geminiDecisions ?? {}),
+      imageResolution:
+        input.geminiDecisions?.imageResolution === 'low' ||
+        input.geminiDecisions?.imageResolution === 'medium' ||
+        input.geminiDecisions?.imageResolution === 'high'
+          ? input.geminiDecisions.imageResolution
+          : d.geminiDecisions.imageResolution,
+      timeoutMs: clamp(
+        Number(input.geminiDecisions?.timeoutMs ?? d.geminiDecisions.timeoutMs),
+        2000,
+        60000,
+      ),
     },
     systemOneApi: {
       ...d.systemOneApi,

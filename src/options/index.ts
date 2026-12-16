@@ -1,4 +1,5 @@
 import {
+  GEMINI_DECISION_MODELS,
   LOCAL_TEXT_MODELS,
   LOCAL_VISION_MODELS,
   SAMPLE_SANDBOX_ITEMS,
@@ -10,6 +11,7 @@ import type {
   DecisionResult,
   ExtensionMessage,
   FlagAction,
+  GeminiImageResolution,
   LocalComputeDevice,
   LocalDtype,
   LocalTextModelPreset,
@@ -91,6 +93,15 @@ function populateStaticSelects(): void {
   customVis.textContent = 'Custom Vision ONNX Repo ID…';
   visionSelect.appendChild(customVis);
 
+  const geminiSelect = el<HTMLSelectElement>('gemini-model');
+  geminiSelect.replaceChildren();
+  for (const m of GEMINI_DECISION_MODELS) {
+    const opt = document.createElement('option');
+    opt.value = m.id;
+    opt.textContent = m.name;
+    geminiSelect.appendChild(opt);
+  }
+
   const sys1Select = el<HTMLSelectElement>('sys1-preset');
   sys1Select.replaceChildren();
   for (const meta of Object.values(SYSTEM_ONE_PRESETS)) {
@@ -124,6 +135,7 @@ function renderProviderSectionVisibility(): void {
   });
 
   el<HTMLDivElement>('section-local-browser').hidden = settings.provider !== 'local-browser';
+  el<HTMLDivElement>('section-gemini-decisions').hidden = settings.provider !== 'gemini-decisions';
   el<HTMLDivElement>('section-system-one-api').hidden = settings.provider !== 'system-one-api';
   el<HTMLDivElement>('section-openai-compatible').hidden = settings.provider !== 'openai-compatible';
 }
@@ -239,6 +251,25 @@ function renderAllFields(): void {
   el<HTMLSelectElement>('local-vision-preset').value = settings.localBrowser.visionModelPreset;
   el<HTMLInputElement>('local-custom-vision-id').value = settings.localBrowser.customVisionModelId;
   renderLocalModelDetails();
+
+  const gModel = settings.geminiDecisions.model || 'gemini-decision-2';
+  const gSelect = el<HTMLSelectElement>('gemini-model');
+  if (!Array.from(gSelect.options).some((o) => o.value === gModel)) {
+    const custom = document.createElement('option');
+    custom.value = gModel;
+    custom.textContent = gModel;
+    gSelect.appendChild(custom);
+  }
+  gSelect.value = gModel;
+  const gMeta = GEMINI_DECISION_MODELS.find((m) => m.id === gModel);
+  el<HTMLElement>('gemini-model-notes').textContent =
+    gMeta?.notes ?? 'Custom Gemini Decisions model identifier.';
+  el<HTMLInputElement>('gemini-apikey').value = settings.geminiDecisions.apiKey;
+  el<HTMLInputElement>('gemini-endpoint').value = settings.geminiDecisions.endpointUrl;
+  el<HTMLInputElement>('gemini-timeout').value = String(settings.geminiDecisions.timeoutMs);
+  el<HTMLInputElement>('gemini-multimodal').checked = settings.geminiDecisions.enableMultimodalImages;
+  el<HTMLSelectElement>('gemini-resolution').value = settings.geminiDecisions.imageResolution;
+  el<HTMLDivElement>('gemini-resolution-wrap').hidden = !settings.geminiDecisions.enableMultimodalImages;
 
   el<HTMLSelectElement>('sys1-preset').value = settings.systemOneApi.preset;
   el<HTMLElement>('sys1-preset-notes').textContent = SYSTEM_ONE_PRESETS[settings.systemOneApi.preset].notes;
@@ -457,6 +488,36 @@ function wireHandlers(): void {
     await pollStatus();
   });
 
+  // Gemini Decisions API config
+  el<HTMLSelectElement>('gemini-model').addEventListener('change', (e) => {
+    settings.geminiDecisions.model = (e.target as HTMLSelectElement).value;
+    const gMeta = GEMINI_DECISION_MODELS.find((m) => m.id === settings.geminiDecisions.model);
+    el<HTMLElement>('gemini-model-notes').textContent =
+      gMeta?.notes ?? 'Custom Gemini Decisions model identifier.';
+    void persist();
+  });
+  el<HTMLInputElement>('gemini-apikey').addEventListener('change', (e) => {
+    settings.geminiDecisions.apiKey = (e.target as HTMLInputElement).value.trim();
+    void persist();
+  });
+  el<HTMLInputElement>('gemini-endpoint').addEventListener('change', (e) => {
+    settings.geminiDecisions.endpointUrl = (e.target as HTMLInputElement).value.trim();
+    void persist();
+  });
+  el<HTMLInputElement>('gemini-timeout').addEventListener('change', (e) => {
+    settings.geminiDecisions.timeoutMs = Number((e.target as HTMLInputElement).value) || 12000;
+    void persist();
+  });
+  el<HTMLInputElement>('gemini-multimodal').addEventListener('change', (e) => {
+    settings.geminiDecisions.enableMultimodalImages = (e.target as HTMLInputElement).checked;
+    el<HTMLDivElement>('gemini-resolution-wrap').hidden = !settings.geminiDecisions.enableMultimodalImages;
+    void persist();
+  });
+  el<HTMLSelectElement>('gemini-resolution').addEventListener('change', (e) => {
+    settings.geminiDecisions.imageResolution = (e.target as HTMLSelectElement).value as GeminiImageResolution;
+    void persist();
+  });
+
   // System One API config
   el<HTMLSelectElement>('sys1-preset').addEventListener('change', (e) => {
     const preset = (e.target as HTMLSelectElement).value as SystemOnePreset;
@@ -648,6 +709,7 @@ function wireHandlers(): void {
   el<HTMLButtonElement>('export-btn').addEventListener('click', () => {
     const safeCopy = structuredClone(settings);
     // Strip secrets by default for safe sharing
+    safeCopy.geminiDecisions.apiKey = '';
     safeCopy.systemOneApi.apiKey = '';
     safeCopy.openaiCompatible.apiKey = '';
     const blob = new Blob([JSON.stringify(safeCopy, null, 2)], { type: 'application/json' });

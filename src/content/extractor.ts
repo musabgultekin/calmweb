@@ -123,6 +123,7 @@ function detectCardKind(el: HTMLElement): ContentKind {
 function shouldAttachVisual(settings: CalmWebSettings): boolean {
   return (
     (settings.provider === 'local-browser' && settings.localBrowser.enableVision) ||
+    (settings.provider === 'gemini-decisions' && settings.geminiDecisions.enableMultimodalImages) ||
     (settings.provider === 'system-one-api' && settings.systemOneApi.enableMultimodalImages)
   );
 }

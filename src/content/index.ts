@@ -91,7 +91,9 @@ class CalmWebPageController {
       JSON.stringify(prev.scanTypes) !== JSON.stringify(next.scanTypes) ||
       JSON.stringify(prev.categories) !== JSON.stringify(next.categories) ||
       JSON.stringify(prev.localBrowser) !== JSON.stringify(next.localBrowser) ||
-      JSON.stringify(prev.systemOneApi) !== JSON.stringify(next.systemOneApi);
+      JSON.stringify(prev.geminiDecisions) !== JSON.stringify(next.geminiDecisions) ||
+      JSON.stringify(prev.systemOneApi) !== JSON.stringify(next.systemOneApi) ||
+      JSON.stringify(prev.openaiCompatible) !== JSON.stringify(next.openaiCompatible);
 
     this.settings = next;
     this.overlays.updateSettings(next);

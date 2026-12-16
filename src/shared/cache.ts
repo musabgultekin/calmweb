@@ -28,9 +28,11 @@ export function computeDecisionConfigSignature(settings: CalmWebSettings): strin
   const providerKey =
     settings.provider === 'local-browser'
       ? `local:${settings.localBrowser.modelPreset}:${settings.localBrowser.customModelId}:${settings.localBrowser.enableVision}:${settings.localBrowser.visionModelPreset}`
-      : settings.provider === 'system-one-api'
-        ? `sys1:${settings.systemOneApi.endpointUrl}:${settings.systemOneApi.model}:${settings.systemOneApi.enableMultimodalImages}`
-        : `oai:${settings.openaiCompatible.endpointUrl}:${settings.openaiCompatible.model}`;
+      : settings.provider === 'gemini-decisions'
+        ? `gemini:${settings.geminiDecisions.endpointUrl}:${settings.geminiDecisions.model}:${settings.geminiDecisions.enableMultimodalImages}:${settings.geminiDecisions.imageResolution}`
+        : settings.provider === 'system-one-api'
+          ? `sys1:${settings.systemOneApi.endpointUrl}:${settings.systemOneApi.model}:${settings.systemOneApi.enableMultimodalImages}`
+          : `oai:${settings.openaiCompatible.endpointUrl}:${settings.openaiCompatible.model}`;
 
   return hashString(
     `${providerKey}|t=${settings.threshold}|ctx=${settings.customContext}|cats=${enabledCategories}`,

@@ -80,17 +80,35 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
   return btoa(binary);
 }
 
+function getConfiguredModelName(settings: CalmWebSettings): string {
+  switch (settings.provider) {
+    case 'local-browser':
+      return settings.localBrowser.modelPreset === 'custom'
+        ? settings.localBrowser.customModelId || 'kev-0.6b'
+        : settings.localBrowser.modelPreset;
+    case 'gemini-decisions':
+      return settings.geminiDecisions.model || 'gemini-decision-2';
+    case 'system-one-api':
+      return settings.systemOneApi.model || 'jev-latest';
+    case 'openai-compatible':
+      return settings.openaiCompatible.model || 'qwen2.5:3b';
+  }
+}
+
 /**
  * Fetches a cross-origin image in extension context (bypassing page CORS taint)
- * when external multimodal System One image evaluation is enabled.
+ * when external multimodal image evaluation is enabled (Gemini Decisions or TypeSafe Jev).
  */
 async function enrichImageDataUrlIfNeeded(
   unit: ContentUnit,
   settings: CalmWebSettings,
 ): Promise<ContentUnit> {
+  const wantsExternalImage =
+    (settings.provider === 'gemini-decisions' && settings.geminiDecisions.enableMultimodalImages) ||
+    (settings.provider === 'system-one-api' && settings.systemOneApi.enableMultimodalImages);
+
   if (
-    settings.provider !== 'system-one-api' ||
-    !settings.systemOneApi.enableMultimodalImages ||
+    !wantsExternalImage ||
     unit.imageDataUrl ||
     !unit.imageUrl ||
     !/^https?:\/\//i.test(unit.imageUrl)
@@ -158,10 +176,7 @@ async function classifyWithCache(
       latestModelStatus = {
         state: 'error',
         provider: settings.provider,
-        model:
-          settings.provider === 'system-one-api'
-            ? settings.systemOneApi.model
-            : settings.openaiCompatible.model,
+        model: getConfiguredModelName(settings),
         progress: 0,
         error: err instanceof Error ? err.message : String(err),
         updatedAt: Date.now(),
@@ -233,10 +248,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
             latestModelStatus = {
               state: 'idle',
               provider: settings.provider,
-              model:
-                settings.provider === 'system-one-api'
-                  ? settings.systemOneApi.model
-                  : settings.openaiCompatible.model,
+              model: getConfiguredModelName(settings),
               progress: 100,
               updatedAt: Date.now(),
             };
@@ -267,18 +279,10 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       loadSettings()
         .then((settings) => {
           if (settings.provider !== latestModelStatus.provider) {
-            const activeModel =
-              settings.provider === 'local-browser'
-                ? settings.localBrowser.modelPreset === 'custom'
-                  ? settings.localBrowser.customModelId || 'kev-0.6b'
-                  : settings.localBrowser.modelPreset
-                : settings.provider === 'system-one-api'
-                  ? settings.systemOneApi.model
-                  : settings.openaiCompatible.model;
             latestModelStatus = {
               state: 'idle',
               provider: settings.provider,
-              model: activeModel,
+              model: getConfiguredModelName(settings),
               progress: settings.provider === 'local-browser' ? 0 : 100,
               updatedAt: Date.now(),
             };

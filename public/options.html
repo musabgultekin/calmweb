@@ -63,6 +63,18 @@
               </p>
             </label>
 
+            <label class="provider-card" data-provider="gemini-decisions">
+              <input type="radio" name="provider" value="gemini-decisions" />
+              <div class="provider-head">
+                <strong>Google Gemini Decisions</strong>
+                <span class="badge">Decision 2</span>
+              </div>
+              <p class="muted">
+                Frontier multimodal <code>gemini-decision-2</code> via Google AI Studio
+                (<code>/v1beta/decisions</code>). ~120ms latency, 0 output tokens, native image support.
+              </p>
+            </label>
+
             <label class="provider-card" data-provider="system-one-api">
               <input type="radio" name="provider" value="system-one-api" />
               <div class="provider-head">
@@ -165,6 +177,58 @@
                   id="local-custom-vision-id"
                   placeholder="Xenova/clip-vit-base-patch32"
                 />
+              </label>
+            </div>
+          </div>
+
+          <!-- Gemini Decisions API Config -->
+          <div class="card provider-section" id="section-gemini-decisions" hidden>
+            <h3>Google Gemini Decisions API (<code>/v1beta/decisions</code>)</h3>
+            <div class="grid-2">
+              <label class="field">
+                <span>Model</span>
+                <select id="gemini-model"></select>
+                <small class="muted" id="gemini-model-notes"></small>
+              </label>
+              <label class="field">
+                <span>Google AI Studio API Key (stored locally only)</span>
+                <input type="password" id="gemini-apikey" placeholder="AIza..." />
+              </label>
+              <label class="field">
+                <span>Endpoint URL</span>
+                <input
+                  type="url"
+                  id="gemini-endpoint"
+                  placeholder="https://generativelanguage.googleapis.com/v1beta/decisions"
+                />
+              </label>
+              <label class="field">
+                <span>Timeout (ms)</span>
+                <input type="number" id="gemini-timeout" min="2000" max="60000" step="500" />
+              </label>
+            </div>
+
+            <hr class="divider" />
+
+            <label class="checkbox-row">
+              <input type="checkbox" id="gemini-multimodal" />
+              <div>
+                <strong>Enable Native Multimodal Image &amp; Video Thumbnail Evaluation</strong>
+                <p class="muted small">
+                  Sends inline image blocks directly to <code>gemini-decision-2</code> alongside captions and
+                  alt text (256 tokens per image at low resolution).
+                </p>
+              </div>
+            </label>
+
+            <div class="grid-2" id="gemini-resolution-wrap" style="margin-top: 12px">
+              <label class="field">
+                <span>Image Resolution</span>
+                <select id="gemini-resolution">
+                  <option value="low">Low — Fastest &amp; cheapest (Recommended)</option>
+                  <option value="medium">Medium — Balanced visual detail</option>
+                  <option value="high">High — Fine text/detail inside images</option>
+                </select>
               </label>
             </div>
           </div>

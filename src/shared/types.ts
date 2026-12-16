@@ -2,7 +2,13 @@ export type FlagAction = 'blur' | 'hide' | 'replace';
 
 export type ReplaceStyle = 'quote' | 'custom' | 'minimal';
 
-export type ProviderKind = 'local-browser' | 'system-one-api' | 'openai-compatible';
+export type ProviderKind =
+  | 'local-browser'
+  | 'gemini-decisions'
+  | 'system-one-api'
+  | 'openai-compatible';
+
+export type GeminiImageResolution = 'low' | 'medium' | 'high';
 
 export type LocalTextModelPreset =
   | 'kev-0.6b'
@@ -41,6 +47,15 @@ export interface LocalBrowserConfig {
   enableVision: boolean;
   visionModelPreset: LocalVisionModelPreset;
   customVisionModelId: string;
+}
+
+export interface GeminiDecisionsConfig {
+  endpointUrl: string;
+  apiKey: string;
+  model: string;
+  enableMultimodalImages: boolean;
+  imageResolution: GeminiImageResolution;
+  timeoutMs: number;
 }
 
 export interface SystemOneApiConfig {
@@ -85,6 +100,7 @@ export interface CalmWebSettings {
   categories: EmotionCategory[];
   provider: ProviderKind;
   localBrowser: LocalBrowserConfig;
+  geminiDecisions: GeminiDecisionsConfig;
   systemOneApi: SystemOneApiConfig;
   openaiCompatible: OpenAiCompatibleConfig;
   siteRuleMode: SiteRuleMode;

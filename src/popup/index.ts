@@ -67,9 +67,11 @@ function renderModelStatus(status: ModelStatus): void {
   const providerTag =
     status.provider === 'local-browser'
       ? 'Local'
-      : status.provider === 'system-one-api'
-        ? 'Decision API'
-        : 'OpenAI API';
+      : status.provider === 'gemini-decisions'
+        ? 'Gemini'
+        : status.provider === 'system-one-api'
+          ? 'Decision API'
+          : 'OpenAI API';
   const shortModel = status.model.split('/').pop() || status.model;
   const deviceSuffix = status.device ? ` · ${status.device}` : '';
   label.textContent = `${providerTag} · ${shortModel}${deviceSuffix}`;

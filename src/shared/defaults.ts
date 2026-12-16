@@ -158,6 +158,19 @@ export interface SystemOnePresetMeta {
   notes: string;
 }
 
+export const GEMINI_DECISION_MODELS = [
+  {
+    id: 'gemini-decision-2',
+    name: 'Gemini Decision 2 (Recommended)',
+    notes: 'Latest frontier multimodal decision model (~120–170ms, 262K context, 0 output tokens).',
+  },
+  {
+    id: 'gemini-decision-1',
+    name: 'Gemini Decision 1',
+    notes: 'First-generation multimodal Gemini decision model.',
+  },
+] as const;
+
 export const SYSTEM_ONE_PRESETS: Record<SystemOnePreset, SystemOnePresetMeta> = {
   'typesafe-jev': {
     preset: 'typesafe-jev',
@@ -258,6 +271,14 @@ export const DEFAULT_SETTINGS: CalmWebSettings = {
     enableVision: false,
     visionModelPreset: 'clip-base-32',
     customVisionModelId: '',
+  },
+  geminiDecisions: {
+    endpointUrl: 'https://generativelanguage.googleapis.com/v1beta/decisions',
+    apiKey: '',
+    model: 'gemini-decision-2',
+    enableMultimodalImages: true,
+    imageResolution: 'low',
+    timeoutMs: 12000,
   },
   systemOneApi: {
     preset: 'typesafe-jev',
