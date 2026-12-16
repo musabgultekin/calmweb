@@ -1,10 +1,10 @@
 /* CalmWeb content shield styles — applied strictly via data-calmweb-* attributes */
 
 [data-calmweb-state='blurred'] {
-  filter: blur(var(--calmweb-blur, 14px)) saturate(0.75) !important;
-  opacity: 0.72 !important;
+  filter: blur(var(--calmweb-blur, 14px)) !important;
+  opacity: 0.55 !important;
   user-select: none !important;
-  transition: filter 220ms ease, opacity 220ms ease !important;
+  transition: filter 180ms ease, opacity 180ms ease !important;
 }
 
 [data-calmweb-state='blurred'][data-calmweb-hover-reveal='true']:hover {
@@ -28,5 +28,5 @@
   filter: none !important;
   opacity: 1 !important;
   visibility: visible !important;
-  transition: filter 200ms ease, opacity 200ms ease !important;
+  transition: filter 160ms ease, opacity 160ms ease !important;
 }

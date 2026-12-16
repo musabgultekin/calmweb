@@ -481,7 +481,7 @@ button {
 .preview-content {
   font-size: 14px;
   filter: blur(14px);
-  opacity: 0.72;
+  opacity: 0.55;
   user-select: none;
   text-align: center;
   max-width: 48ch;
@@ -491,21 +491,40 @@ button {
   position: absolute;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 12px;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.85);
-  color: #f8fafc;
+  height: 30px;
+  padding: 0 4px 0 11px;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 6px 16px rgba(0, 0, 0, 0.06);
   font-size: 12px;
-  font-weight: 600;
+  line-height: 1;
+}
+
+.preview-label {
+  font-weight: 500;
+  margin-right: 6px;
+}
+
+.preview-conf {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  margin-right: 9px;
+}
+
+.preview-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--border);
 }
 
 .preview-btn {
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: rgba(56, 189, 248, 0.24);
-  color: #e0f2fe;
-  font-size: 11px;
+  padding: 0 8px;
+  margin-left: 3px;
+  font-size: 11.5px;
+  font-weight: 500;
 }
 
 .sample-bar {

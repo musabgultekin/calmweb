@@ -18,7 +18,29 @@ const SHADOW_STYLES = `
   inset: 0;
   pointer-events: none;
   z-index: 2147483640;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  --cw-surface: rgba(255, 255, 255, 0.90);
+  --cw-surface-solid: rgba(250, 250, 250, 0.96);
+  --cw-border: rgba(24, 24, 27, 0.11);
+  --cw-divider: rgba(24, 24, 27, 0.10);
+  --cw-text: #18181b;
+  --cw-muted: #71717a;
+  --cw-hover: rgba(24, 24, 27, 0.06);
+  --cw-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 6px 16px rgba(0, 0, 0, 0.06);
+}
+
+@media (prefers-color-scheme: dark) {
+  :host {
+    --cw-surface: rgba(24, 24, 27, 0.88);
+    --cw-surface-solid: rgba(24, 24, 27, 0.95);
+    --cw-border: rgba(255, 255, 255, 0.11);
+    --cw-divider: rgba(255, 255, 255, 0.10);
+    --cw-text: #f4f4f5;
+    --cw-muted: #a1a1aa;
+    --cw-hover: rgba(255, 255, 255, 0.09);
+    --cw-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 8px 20px rgba(0, 0, 0, 0.28);
+  }
 }
 
 .cw-slot {
@@ -29,7 +51,7 @@ const SHADOW_STYLES = `
   align-items: center;
   justify-content: center;
   padding: 8px;
-  transition: opacity 180ms ease;
+  transition: opacity 150ms ease;
 }
 
 .cw-slot.cw-revealed {
@@ -38,108 +60,128 @@ const SHADOW_STYLES = `
   padding: 6px;
 }
 
-.cw-pill {
+.cw-bar {
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  max-width: min(100%, 420px);
-  padding: 7px 12px;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.84);
-  color: #f8fafc;
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.28);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  max-width: min(100%, 380px);
+  height: 30px;
+  padding: 0 4px 0 11px;
+  border-radius: 8px;
+  background: var(--cw-surface);
+  color: var(--cw-text);
+  border: 1px solid var(--cw-border);
+  box-shadow: var(--cw-shadow);
+  backdrop-filter: blur(12px) saturate(1.15);
+  -webkit-backdrop-filter: blur(12px) saturate(1.15);
   font-size: 12px;
-  line-height: 1.3;
-  letter-spacing: 0.01em;
+  line-height: 1;
+  letter-spacing: -0.008em;
 }
 
-.cw-pill.cw-mini {
-  padding: 4px 9px;
-  font-size: 11px;
-  background: rgba(15, 23, 42, 0.72);
-  opacity: 0.82;
+.cw-bar.cw-mini {
+  height: 24px;
+  padding: 0 3px;
+  border-radius: 6px;
+  opacity: 0.65;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  transition: opacity 140ms ease;
 }
 
-.cw-pill.cw-mini:hover {
+.cw-bar.cw-mini:hover {
   opacity: 1;
 }
 
-.cw-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #38bdf8;
-  flex-shrink: 0;
+.cw-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding-right: 9px;
 }
 
 .cw-label {
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .cw-conf {
-  color: #94a3b8;
+  color: var(--cw-muted);
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.cw-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--cw-divider);
+  flex-shrink: 0;
 }
 
 .cw-btn {
   appearance: none;
   border: none;
-  background: rgba(56, 189, 248, 0.2);
-  color: #e0f2fe;
+  background: transparent;
+  color: var(--cw-text);
   font: inherit;
-  font-weight: 600;
-  font-size: 11px;
-  padding: 3px 9px;
-  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  height: 22px;
+  padding: 0 8px;
+  margin-left: 3px;
+  border-radius: 5px;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 140ms ease, color 140ms ease;
+  transition: background 120ms ease, color 120ms ease;
 }
 
 .cw-btn:hover {
-  background: rgba(56, 189, 248, 0.36);
-  color: #ffffff;
+  background: var(--cw-hover);
+}
+
+.cw-btn:focus-visible {
+  outline: 1.5px solid var(--cw-muted);
+  outline-offset: 1px;
+}
+
+.cw-bar.cw-mini .cw-btn {
+  margin-left: 0;
+  height: 18px;
+  padding: 0 6px;
+  font-size: 11px;
+  color: var(--cw-muted);
+}
+
+.cw-bar.cw-mini .cw-btn:hover {
+  color: var(--cw-text);
 }
 
 .cw-replace-card {
   pointer-events: auto;
   width: 100%;
   height: 100%;
-  min-height: 54px;
+  min-height: 52px;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 14px 18px;
-  border-radius: 12px;
-  background: linear-gradient(135deg, rgba(240, 249, 255, 0.96), rgba(236, 253, 245, 0.96));
-  border: 1px solid rgba(56, 189, 248, 0.28);
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
-  color: #0f172a;
+  gap: 6px;
+  padding: 14px 20px;
+  border-radius: 10px;
+  background: var(--cw-surface-solid);
+  border: 1px solid var(--cw-border);
+  color: var(--cw-text);
   text-align: center;
-}
-
-@media (prefers-color-scheme: dark) {
-  .cw-replace-card {
-    background: linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(17, 36, 46, 0.95));
-    border-color: rgba(56, 189, 248, 0.24);
-    color: #e2e8f0;
-  }
+  letter-spacing: -0.008em;
 }
 
 .cw-replace-quote {
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 450;
   line-height: 1.45;
   max-width: 52ch;
 }
@@ -148,26 +190,28 @@ const SHADOW_STYLES = `
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 11px;
-  color: #64748b;
+  font-size: 11.5px;
+  color: var(--cw-muted);
+  font-variant-numeric: tabular-nums;
 }
 
-@media (prefers-color-scheme: dark) {
-  .cw-replace-meta {
-    color: #94a3b8;
-  }
+.cw-link-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--cw-muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 2px 5px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: color 120ms ease, background 120ms ease;
 }
 
-.cw-replace-card .cw-btn {
-  background: rgba(14, 116, 144, 0.14);
-  color: #0e7490;
-}
-
-@media (prefers-color-scheme: dark) {
-  .cw-replace-card .cw-btn {
-    background: rgba(56, 189, 248, 0.18);
-    color: #bae6fd;
-  }
+.cw-link-btn:hover {
+  color: var(--cw-text);
+  background: var(--cw-hover);
 }
 
 .cw-replace-card.cw-minimal {
@@ -338,13 +382,13 @@ export class CalmOverlayManager {
     const confPct = `${Math.round(entry.decision.score * 100)}%`;
 
     if (entry.revealed) {
-      const pill = document.createElement('div');
-      pill.className = 'cw-pill cw-mini';
+      const bar = document.createElement('div');
+      bar.className = 'cw-bar cw-mini';
 
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'cw-btn';
-      btn.textContent = 'Re-shield';
+      btn.textContent = 'Hide';
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         entry.revealed = false;
@@ -354,8 +398,8 @@ export class CalmOverlayManager {
         this.onRevealChange?.();
       });
 
-      pill.appendChild(btn);
-      slot.appendChild(pill);
+      bar.appendChild(btn);
+      slot.appendChild(bar);
       return;
     }
 
@@ -375,8 +419,8 @@ export class CalmOverlayManager {
         textEl.textContent = this.settings.customReplaceText;
       } else if (this.settings.replaceStyle === 'minimal') {
         textEl.textContent = this.settings.showCategoryBadge
-          ? `Shielded · ${entry.decision.categoryLabel}`
-          : 'Shielded by CalmWeb';
+          ? `Hidden · ${entry.decision.categoryLabel}`
+          : 'Hidden by CalmWeb';
       } else {
         textEl.textContent = pickCalmQuote(entry.id);
       }
@@ -398,8 +442,8 @@ export class CalmOverlayManager {
 
       const showBtn = document.createElement('button');
       showBtn.type = 'button';
-      showBtn.className = 'cw-btn';
-      showBtn.textContent = 'Show original';
+      showBtn.className = 'cw-link-btn';
+      showBtn.textContent = 'Show';
       showBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         entry.revealed = true;
@@ -416,30 +460,32 @@ export class CalmOverlayManager {
       return;
     }
 
-    // Default: blur pill
-    const pill = document.createElement('div');
-    pill.className = 'cw-pill';
+    // Default: crisp, restrained neutral bar
+    const bar = document.createElement('div');
+    bar.className = 'cw-bar';
 
-    const dot = document.createElement('span');
-    dot.className = 'cw-dot';
-    pill.appendChild(dot);
+    const meta = document.createElement('div');
+    meta.className = 'cw-meta';
 
     const label = document.createElement('span');
     label.className = 'cw-label';
-    label.textContent = this.settings.showCategoryBadge ? entry.decision.categoryLabel : 'CalmWeb Shield';
-    pill.appendChild(label);
+    label.textContent = this.settings.showCategoryBadge ? entry.decision.categoryLabel : 'Hidden content';
+    meta.appendChild(label);
 
     if (this.settings.showConfidence) {
       const conf = document.createElement('span');
       conf.className = 'cw-conf';
       conf.textContent = confPct;
-      pill.appendChild(conf);
+      meta.appendChild(conf);
     }
+
+    const sep = document.createElement('span');
+    sep.className = 'cw-sep';
 
     const showBtn = document.createElement('button');
     showBtn.type = 'button';
     showBtn.className = 'cw-btn';
-    showBtn.textContent = 'Reveal';
+    showBtn.textContent = 'Show';
     showBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       entry.revealed = true;
@@ -449,8 +495,8 @@ export class CalmOverlayManager {
       this.onRevealChange?.();
     });
 
-    pill.appendChild(showBtn);
-    slot.appendChild(pill);
+    bar.append(meta, sep, showBtn);
+    slot.appendChild(bar);
   }
 
   scheduleSync(): void {
