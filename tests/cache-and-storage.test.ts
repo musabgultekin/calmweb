@@ -41,6 +41,10 @@ describe('DecisionCache and config signatures', () => {
       ...DEFAULT_SETTINGS,
       threshold: 0.75,
     });
+    const debugSig = computeDecisionConfigSignature({
+      ...DEFAULT_SETTINGS,
+      debugMode: true,
+    });
     const contextSig = computeDecisionConfigSignature({
       ...DEFAULT_SETTINGS,
       customContext: 'Keep sports debates visible',
@@ -48,6 +52,7 @@ describe('DecisionCache and config signatures', () => {
 
     expect(blurOnlySig).toBe(baseSig);
     expect(thresholdSig).toBe(baseSig);
+    expect(debugSig).toBe(baseSig);
     expect(contextSig).not.toBe(baseSig);
   });
 

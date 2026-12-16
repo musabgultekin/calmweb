@@ -338,6 +338,28 @@
                   Appended directly to the decision model's typed question instructions.
                 </small>
               </label>
+
+              <div class="field span-2">
+                <label class="inline-check">
+                  <input type="checkbox" id="debug-mode" />
+                  <span><strong>Debug mode</strong> — Log decisions, scores, cache hits, latencies, and errors to DevTools console and the viewer below</span>
+                </label>
+                <small class="muted">API keys are never logged. Off by default.</small>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" id="debug-log-card" hidden>
+            <div class="card-head">
+              <h3>Recent Debug Logs</h3>
+              <div class="inline-row">
+                <button type="button" id="refresh-logs-btn" class="btn-secondary btn-sm">Refresh</button>
+                <button type="button" id="copy-logs-btn" class="btn-secondary btn-sm">Copy</button>
+                <button type="button" id="clear-logs-btn" class="btn-secondary btn-sm">Clear</button>
+              </div>
+            </div>
+            <div class="debug-log-list" id="debug-log-list">
+              <div class="muted small">No debug events recorded yet. Browse a page or run the Sandbox.</div>
             </div>
           </div>
         </section>

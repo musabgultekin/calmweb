@@ -134,6 +134,7 @@ export function mergeWithDefaults(partial: unknown): CalmWebSettings {
     allowlist: input.allowlist ? sanitizeDomainList(input.allowlist) : [...d.allowlist],
     blocklist: input.blocklist ? sanitizeDomainList(input.blocklist) : [...d.blocklist],
     cacheEnabled: typeof input.cacheEnabled === 'boolean' ? input.cacheEnabled : d.cacheEnabled,
+    debugMode: typeof input.debugMode === 'boolean' ? input.debugMode : d.debugMode,
     customContext: typeof input.customContext === 'string' ? input.customContext.trim().slice(0, 400) : '',
   };
 }

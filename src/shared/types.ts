@@ -107,8 +107,20 @@ export interface CalmWebSettings {
   allowlist: string[];
   blocklist: string[];
   cacheEnabled: boolean;
+  /** Enables verbose console & in-extension diagnostic logging (never logs API keys). */
+  debugMode: boolean;
   /** Custom framing instruction appended to the decision prompt (optional). */
   customContext: string;
+}
+
+export type DebugLogLevel = 'info' | 'warn' | 'error';
+
+export interface DebugLogEntry {
+  ts: number;
+  source: 'content' | 'background' | 'offscreen';
+  level: DebugLogLevel;
+  message: string;
+  data?: Record<string, unknown>;
 }
 
 export interface ContentUnit {
@@ -193,6 +205,9 @@ export type ExtensionMessage =
   | { type: 'GET_MODEL_STATUS' }
   | { type: 'PRELOAD_LOCAL_MODEL' }
   | { type: 'CLEAR_CACHE' }
+  | { type: 'GET_DEBUG_LOGS' }
+  | { type: 'CLEAR_DEBUG_LOGS' }
+  | { type: 'APPEND_DEBUG_LOG'; entry: Omit<DebugLogEntry, 'ts'> }
   | { type: 'GET_PAGE_STATS'; tabId?: number }
   | { type: 'REPORT_PAGE_STATS'; stats: Omit<PageStats, 'tabId'> }
   | { type: 'TOGGLE_REVEAL_ALL'; tabId?: number; revealed: boolean }

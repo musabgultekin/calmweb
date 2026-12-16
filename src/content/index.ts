@@ -40,6 +40,32 @@ class CalmWebPageController {
     this.overlays = new CalmOverlayManager(this.settings, () => this.scheduleReportStats());
   }
 
+  private debugLog(
+    level: 'info' | 'warn' | 'error',
+    message: string,
+    consoleData?: Record<string, unknown>,
+    forwardData?: Record<string, unknown>,
+  ): void {
+    if (!this.settings.debugMode) return;
+    const fn = level === 'error' ? console.error : level === 'warn' ? console.warn : console.info;
+    if (consoleData) fn(`[CalmWeb] ${message}`, consoleData);
+    else fn(`[CalmWeb] ${message}`);
+
+    if (forwardData !== undefined || level !== 'info') {
+      chrome.runtime
+        .sendMessage({
+          type: 'APPEND_DEBUG_LOG',
+          entry: {
+            source: 'content',
+            level,
+            message: `[${location.hostname}] ${message}`,
+            data: forwardData,
+          },
+        } satisfies ExtensionMessage)
+        .catch(() => {});
+    }
+  }
+
   async start(): Promise<void> {
     if (window.top !== window) {
       // Avoid running duplicate heavy observers inside tiny tracking iframes
@@ -75,8 +101,15 @@ class CalmWebPageController {
     });
 
     if (shouldScanDomain(location.hostname, this.settings)) {
+      this.debugLog(
+        'info',
+        `Active on ${location.hostname} (${this.settings.provider}, threshold ${Math.round(this.settings.threshold * 100)}%, action ${this.settings.action})`,
+        undefined,
+        { provider: this.settings.provider, threshold: this.settings.threshold, action: this.settings.action },
+      );
       this.activateScanning();
     } else {
+      this.debugLog('info', `Paused/skipped on ${location.hostname}`);
       this.scheduleReportStats();
     }
   }
@@ -156,6 +189,13 @@ class CalmWebPageController {
         this.overlays.removeFlag(id);
       }
     }
+
+    this.debugLog(
+      'info',
+      `Re-applied threshold (${Math.round(this.settings.threshold * 100)}%) locally across ${this.decisionsMap.size} items (0 API calls) -> ${this.flaggedCount} flagged`,
+      undefined,
+      { items: this.decisionsMap.size, flagged: this.flaggedCount, threshold: this.settings.threshold },
+    );
 
     this.scheduleReportStats();
   }
@@ -238,11 +278,25 @@ class CalmWebPageController {
     if (shouldScanDomain(location.hostname, this.settings)) {
       this.activateScanning();
     }
+    this.debugLog(
+      'info',
+      `Re-applied threshold (${Math.round(this.settings.threshold * 100)}%) locally across ${this.decisionsMap.size} items (0 API calls) -> ${this.flaggedCount} flagged`,
+      undefined,
+      { items: this.decisionsMap.size, flagged: this.flaggedCount, threshold: this.settings.threshold },
+    );
+
     this.scheduleReportStats();
   }
 
   private discover(root: ParentNode): void {
     const candidates = extractCandidates(root, this.settings, location.hostname);
+    if (candidates.length > 0) {
+      const counts: Record<string, number> = {};
+      for (const c of candidates) {
+        counts[c.unit.kind] = (counts[c.unit.kind] ?? 0) + 1;
+      }
+      this.debugLog('info', `Discovered ${candidates.length} content units`, { counts });
+    }
     for (const { element, unit } of candidates) {
       this.elementMap.set(unit.id, element);
       this.unitMap.set(unit.id, unit);
@@ -285,11 +339,17 @@ class CalmWebPageController {
       } satisfies ExtensionMessage)) as {
         ok?: boolean;
         results?: Record<string, DecisionResult>;
+        errors?: Record<string, string>;
       } | null;
 
       if (response?.ok && response.results) {
         for (const [id, decision] of Object.entries(response.results)) {
           this.handleDecision(id, decision);
+        }
+      }
+      if (response?.errors) {
+        for (const [id, errMsg] of Object.entries(response.errors)) {
+          this.debugLog('error', `Failed to classify ${id}: ${errMsg}`, { id, element: this.elementMap.get(id) }, { id });
         }
       }
     } catch {
@@ -318,6 +378,27 @@ class CalmWebPageController {
       this.flaggedCount += 1;
       this.byCategory[decision.categoryLabel] = (this.byCategory[decision.categoryLabel] ?? 0) + 1;
       this.overlays.applyFlag(id, el, decision);
+    }
+
+    if (this.settings.debugMode) {
+      const unit = this.unitMap.get(id);
+      const snippet = (unit?.text || '').slice(0, 72);
+      const pct = Math.round(decision.score * 100);
+      const timing = decision.cached ? 'cached' : `${decision.latencyMs}ms`;
+      this.debugLog(
+        'info',
+        `${decision.flagged ? 'FLAGGED' : 'SAFE'} (${pct}% · ${decision.categoryLabel}) · ${timing} · ${unit?.kind ?? 'text'} · "${snippet}"`,
+        {
+          element: el,
+          score: decision.score,
+          category: decision.categoryId,
+          provider: decision.provider,
+          model: decision.model,
+          modality: decision.modality,
+          cached: Boolean(decision.cached),
+          trace: decision.trace,
+        },
+      );
     }
   }
 

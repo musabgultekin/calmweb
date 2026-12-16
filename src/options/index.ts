@@ -8,6 +8,7 @@ import {
 import { SETTINGS_STORAGE_KEY, mergeWithDefaults, sanitizeDomainList } from '../shared/storage';
 import type {
   CalmWebSettings,
+  DebugLogEntry,
   DecisionResult,
   ExtensionMessage,
   FlagAction,
@@ -288,6 +289,8 @@ function renderAllFields(): void {
   el<HTMLInputElement>('global-threshold').value = String(pct);
   el<HTMLElement>('global-threshold-label').textContent = `${pct}%`;
   el<HTMLInputElement>('cache-enabled').checked = settings.cacheEnabled;
+  el<HTMLInputElement>('debug-mode').checked = settings.debugMode;
+  el<HTMLDivElement>('debug-log-card').hidden = !settings.debugMode;
   el<HTMLInputElement>('custom-context').value = settings.customContext;
 
   el<HTMLSelectElement>('action-mode').value = settings.action;
@@ -411,12 +414,64 @@ function renderSandboxResult(result: DecisionResult): void {
   }
 }
 
+let latestDebugLogs: DebugLogEntry[] = [];
+
+function renderDebugLogs(logs: DebugLogEntry[]): void {
+  latestDebugLogs = logs;
+  const list = el<HTMLDivElement>('debug-log-list');
+  list.replaceChildren();
+  if (logs.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'muted small';
+    empty.textContent = 'No debug events recorded yet. Browse a page or run the Sandbox.';
+    list.appendChild(empty);
+    return;
+  }
+
+  for (const entry of [...logs].reverse()) {
+    const row = document.createElement('div');
+    row.className = `debug-row level-${entry.level}`;
+
+    const ts = document.createElement('span');
+    ts.className = 'debug-ts';
+    ts.textContent = new Date(entry.ts).toLocaleTimeString([], {
+      hour12: false,
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+
+    const src = document.createElement('span');
+    src.className = 'debug-src';
+    src.textContent = `[${entry.source}]`;
+
+    const msg = document.createElement('span');
+    msg.className = 'debug-msg';
+    const extra = entry.data ? ` ${JSON.stringify(entry.data)}` : '';
+    msg.textContent = `${entry.message}${extra}`;
+
+    row.append(ts, src, msg);
+    list.appendChild(row);
+  }
+}
+
+async function refreshDebugLogs(): Promise<void> {
+  if (!settings?.debugMode) return;
+  const resp = await send<{ ok: boolean; logs?: DebugLogEntry[] }>({ type: 'GET_DEBUG_LOGS' });
+  if (resp?.ok && resp.logs) {
+    renderDebugLogs(resp.logs);
+  }
+}
+
 async function pollStatus(): Promise<void> {
   const resp = await send<{ ok: boolean; status?: ModelStatus; cacheSize?: number }>({
     type: 'GET_MODEL_STATUS',
   });
   if (resp?.ok && resp.status) {
     renderStatus(resp.status, resp.cacheSize ?? 0);
+  }
+  if (settings?.debugMode) {
+    await refreshDebugLogs();
   }
 }
 
@@ -590,6 +645,27 @@ function wireHandlers(): void {
   el<HTMLInputElement>('custom-context').addEventListener('change', (e) => {
     settings.customContext = (e.target as HTMLInputElement).value.trim();
     void persist();
+  });
+  el<HTMLInputElement>('debug-mode').addEventListener('change', (e) => {
+    settings.debugMode = (e.target as HTMLInputElement).checked;
+    el<HTMLDivElement>('debug-log-card').hidden = !settings.debugMode;
+    void persist(settings.debugMode ? 'Debug mode enabled' : 'Debug mode disabled');
+    if (settings.debugMode) void refreshDebugLogs();
+  });
+  el<HTMLButtonElement>('refresh-logs-btn').addEventListener('click', () => {
+    void refreshDebugLogs();
+  });
+  el<HTMLButtonElement>('copy-logs-btn').addEventListener('click', async () => {
+    const text = latestDebugLogs
+      .map((l) => `${new Date(l.ts).toISOString()} [${l.source}/${l.level}] ${l.message}${l.data ? ' ' + JSON.stringify(l.data) : ''}`)
+      .join('\n');
+    await navigator.clipboard.writeText(text || '(no logs)');
+    showToast('Debug logs copied');
+  });
+  el<HTMLButtonElement>('clear-logs-btn').addEventListener('click', async () => {
+    await send({ type: 'CLEAR_DEBUG_LOGS' });
+    renderDebugLogs([]);
+    showToast('Debug logs cleared');
   });
 
   // Add custom category

@@ -5,6 +5,8 @@ import { loadSettings, resetSettings, saveSettings } from '../shared/storage';
 import type {
   CalmWebSettings,
   ContentUnit,
+  DebugLogEntry,
+  DebugLogLevel,
   DecisionResult,
   ExtensionMessage,
   ModelStatus,
@@ -13,10 +15,31 @@ import type {
 
 const OFFSCREEN_URL = 'offscreen.html';
 const MAX_IMAGE_BYTES = 1_500_000;
+const MAX_DEBUG_LOGS = 200;
 
 const cache = new DecisionCache(1200, 30 * 60 * 1000);
 const inFlight = new Map<string, Promise<DecisionResult>>();
 const tabStats = new Map<number, PageStats>();
+const debugLogs: DebugLogEntry[] = [];
+
+function pushDebugLog(
+  source: DebugLogEntry['source'],
+  level: DebugLogLevel,
+  message: string,
+  data?: Record<string, unknown>,
+  emitConsole = false,
+): void {
+  const entry: DebugLogEntry = { ts: Date.now(), source, level, message, data };
+  debugLogs.push(entry);
+  if (debugLogs.length > MAX_DEBUG_LOGS) {
+    debugLogs.splice(0, debugLogs.length - MAX_DEBUG_LOGS);
+  }
+  if (emitConsole) {
+    const fn = level === 'error' ? console.error : level === 'warn' ? console.warn : console.info;
+    if (data) fn(`[CalmWeb:${source}] ${message}`, data);
+    else fn(`[CalmWeb:${source}] ${message}`);
+  }
+}
 
 let creatingOffscreen: Promise<void> | null = null;
 let latestModelStatus: ModelStatus = {
@@ -126,8 +149,26 @@ async function enrichImageDataUrlIfNeeded(
     if (buf.byteLength === 0 || buf.byteLength > MAX_IMAGE_BYTES) return unit;
     const base64 = arrayBufferToBase64(buf);
     const mime = contentType.split(';')[0].trim();
+    if (settings.debugMode) {
+      pushDebugLog(
+        'background',
+        'info',
+        `Fetched cross-origin image (${Math.round(buf.byteLength / 1024)} KB ${mime})`,
+        { unitId: unit.id, domain: unit.pageDomain },
+        true,
+      );
+    }
     return { ...unit, imageDataUrl: `data:${mime};base64,${base64}` };
-  } catch {
+  } catch (err) {
+    if (settings.debugMode) {
+      pushDebugLog(
+        'background',
+        'warn',
+        `Image fetch skipped: ${err instanceof Error ? err.message : String(err)}`,
+        { unitId: unit.id },
+        true,
+      );
+    }
     return unit;
   }
 }
@@ -139,13 +180,31 @@ async function classifyWithCache(
 ): Promise<DecisionResult> {
   const sig = computeDecisionConfigSignature(settings);
   const key = buildUnitCacheKey(unit, sig);
+  const snippet = unit.text.trim().replace(/\s+/g, ' ').slice(0, 72);
 
   if (settings.cacheEnabled && !bypassCache) {
     const hit = cache.get(key);
-    if (hit) return reapplyThreshold(hit, settings);
+    if (hit) {
+      const updated = reapplyThreshold(hit, settings);
+      if (settings.debugMode) {
+        pushDebugLog(
+          'background',
+          'info',
+          `Cache HIT (${updated.flagged ? 'FLAGGED' : 'SAFE'} ${Math.round(updated.score * 100)}%)`,
+          { kind: unit.kind, domain: unit.pageDomain, category: updated.categoryId, snippet },
+          true,
+        );
+      }
+      return updated;
+    }
 
     const pending = inFlight.get(key);
-    if (pending) return pending.then((res) => reapplyThreshold(res, settings));
+    if (pending) {
+      if (settings.debugMode) {
+        pushDebugLog('background', 'info', 'Deduplicated in-flight request', { snippet }, true);
+      }
+      return pending.then((res) => reapplyThreshold(res, settings));
+    }
   }
 
   const run = (async () => {
@@ -153,6 +212,24 @@ async function classifyWithCache(
     const result = await engine.classify(prepared, settings);
     if (settings.cacheEnabled) {
       cache.set(key, result);
+    }
+    if (settings.debugMode) {
+      pushDebugLog(
+        'background',
+        'info',
+        `${result.flagged ? 'FLAGGED' : 'SAFE'} (${Math.round(result.score * 100)}% · ${result.categoryLabel}) via ${result.provider}/${result.model} in ${result.latencyMs}ms`,
+        {
+          kind: unit.kind,
+          modality: result.modality,
+          domain: unit.pageDomain,
+          noul: Number(result.trace.noulProbability.toFixed(3)),
+          intensity: Number(result.trace.intensityScore.toFixed(3)),
+          safe: Number(result.trace.safeProbability.toFixed(3)),
+          choice: result.trace.primaryChoice,
+          snippet,
+        },
+        true,
+      );
     }
     if (settings.provider !== 'local-browser') {
       latestModelStatus = {
@@ -173,13 +250,23 @@ async function classifyWithCache(
   try {
     return await run;
   } catch (err) {
+    const errMsg = err instanceof Error ? err.message : String(err);
+    if (settings.debugMode) {
+      pushDebugLog(
+        'background',
+        'error',
+        `Classification error (${settings.provider}/${getConfiguredModelName(settings)}): ${errMsg}`,
+        { kind: unit.kind, domain: unit.pageDomain, snippet },
+        true,
+      );
+    }
     if (settings.provider !== 'local-browser') {
       latestModelStatus = {
         state: 'error',
         provider: settings.provider,
         model: getConfiguredModelName(settings),
         progress: 0,
-        error: err instanceof Error ? err.message : String(err),
+        error: errMsg,
         updatedAt: Date.now(),
       };
     }
@@ -321,6 +408,23 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
     case 'CLEAR_CACHE': {
       cache.clear();
       sendResponse({ ok: true, cacheSize: 0 });
+      return false;
+    }
+
+    case 'GET_DEBUG_LOGS': {
+      sendResponse({ ok: true, logs: [...debugLogs] });
+      return false;
+    }
+
+    case 'CLEAR_DEBUG_LOGS': {
+      debugLogs.length = 0;
+      sendResponse({ ok: true });
+      return false;
+    }
+
+    case 'APPEND_DEBUG_LOG': {
+      pushDebugLog(message.entry.source, message.entry.level, message.entry.message, message.entry.data, false);
+      sendResponse({ ok: true });
       return false;
     }
 

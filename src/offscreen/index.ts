@@ -20,29 +20,49 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, _sender, sendRe
   }
 
   if (message.type === 'OFFSCREEN_PRELOAD') {
+    const debug = Boolean(message.settings.debugMode);
+    if (debug) {
+      console.info('[CalmWeb:offscreen] Preloading local model', message.settings.localBrowser);
+    }
     runner
       .preload(message.settings)
-      .then((status) => sendResponse({ ok: true, status }))
-      .catch((err: unknown) =>
+      .then((status) => {
+        if (debug) console.info('[CalmWeb:offscreen] Local model ready', status);
+        sendResponse({ ok: true, status });
+      })
+      .catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (debug) console.error('[CalmWeb:offscreen] Preload failed:', msg);
         sendResponse({
           ok: false,
-          error: err instanceof Error ? err.message : String(err),
+          error: msg,
           status: runner.getStatus(),
-        }),
-      );
+        });
+      });
     return true;
   }
 
   if (message.type === 'OFFSCREEN_CLASSIFY') {
+    const debug = Boolean(message.settings.debugMode);
     runner
       .classify(message.unit, message.settings)
-      .then((result) => sendResponse({ ok: true, result }))
-      .catch((err: unknown) =>
+      .then((result) => {
+        if (debug) {
+          console.info(
+            `[CalmWeb:offscreen] ${result.flagged ? 'FLAGGED' : 'SAFE'} (${Math.round(result.score * 100)}%) in ${result.latencyMs}ms`,
+            { model: result.model, modality: result.modality, trace: result.trace },
+          );
+        }
+        sendResponse({ ok: true, result });
+      })
+      .catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (debug) console.error('[CalmWeb:offscreen] Classification failed:', msg);
         sendResponse({
           ok: false,
-          error: err instanceof Error ? err.message : String(err),
-        }),
-      );
+          error: msg,
+        });
+      });
     return true;
   }
 
