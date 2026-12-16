@@ -4,6 +4,7 @@ import {
   buildDecisionState,
   buildVisionPrompts,
   calibrateDecision,
+  reapplyThreshold,
 } from '../src/decision/prompts';
 import { DEFAULT_SETTINGS } from '../src/shared/defaults';
 
@@ -113,5 +114,32 @@ describe('decision prompt builder and calibration', () => {
     const { safePrompts, negativePrompts } = buildVisionPrompts(DEFAULT_SETTINGS);
     expect(safePrompts.length).toBeGreaterThanOrEqual(2);
     expect(negativePrompts.length).toBe(DEFAULT_SETTINGS.categories.length);
+  });
+
+  it('re-applies updated thresholds locally from cached trace without re-running the model', () => {
+    const borderline = calibrateDecision(
+      {
+        noulProbability: 0.65,
+        intensityNormalized: 0.55,
+        intensityLevel: 'clearly negative or distressing',
+        primaryChoice: 'frustration',
+        choiceProbabilities: { frustration: 0.62, safe: 0.3 },
+      },
+      { ...DEFAULT_SETTINGS, threshold: 0.75 },
+      { provider: 'gemini-decisions', model: 'gemini-decision-2', latencyMs: 140 },
+    );
+
+    // Combined score ~0.65: unflagged at 75% threshold
+    expect(borderline.flagged).toBe(false);
+
+    // Lowering threshold to 50% immediately flags it from cached trace
+    const lowered = reapplyThreshold(borderline, { ...DEFAULT_SETTINGS, threshold: 0.5 });
+    expect(lowered.flagged).toBe(true);
+    expect(lowered.categoryId).toBe('frustration');
+
+    // Raising threshold back to 80% unflags it again
+    const raised = reapplyThreshold(lowered, { ...DEFAULT_SETTINGS, threshold: 0.8 });
+    expect(raised.flagged).toBe(false);
+    expect(raised.categoryId).toBe('safe');
   });
 });

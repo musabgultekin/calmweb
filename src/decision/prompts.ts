@@ -182,6 +182,33 @@ export function calibrateDecision(
 }
 
 /**
+ * Re-evaluates an existing DecisionResult against updated global or per-category thresholds
+ * using the cached model probabilities — no model or API call needed.
+ */
+export function reapplyThreshold(
+  result: DecisionResult,
+  settings: CalmWebSettings,
+): DecisionResult {
+  const updated = calibrateDecision(
+    {
+      noulProbability: result.trace.noulProbability,
+      intensityNormalized: result.trace.intensityScore,
+      intensityLevel: result.trace.intensityLevel,
+      primaryChoice: result.trace.primaryChoice,
+      choiceProbabilities: result.trace.probabilities,
+    },
+    settings,
+    {
+      provider: result.provider,
+      model: result.model,
+      latencyMs: result.latencyMs,
+      modality: result.modality,
+    },
+  );
+  return { ...updated, cached: result.cached };
+}
+
+/**
  * Builds concise zero-shot visual prompts for local CLIP / SigLIP image & video frame classification.
  */
 export function buildVisionPrompts(settings: CalmWebSettings): {

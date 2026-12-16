@@ -328,6 +328,15 @@ export class CalmOverlayManager {
     return count;
   }
 
+  removeFlag(id: string): void {
+    const entry = this.entries.get(id);
+    if (!entry) return;
+    this.clearTargetAttributes(entry.element);
+    entry.overlayEl.remove();
+    this.entries.delete(id);
+    this.scheduleSync();
+  }
+
   clearAll(): void {
     for (const entry of this.entries.values()) {
       this.clearTargetAttributes(entry.element);

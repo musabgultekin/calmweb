@@ -1,3 +1,4 @@
+import { reapplyThreshold } from '../decision/prompts';
 import { DEFAULT_SETTINGS } from '../shared/defaults';
 import { shouldScanDomain } from '../shared/storage';
 import type {
@@ -18,6 +19,7 @@ class CalmWebPageController {
   private overlays: CalmOverlayManager;
   private readonly elementMap = new Map<string, HTMLElement>();
   private readonly unitMap = new Map<string, ContentUnit>();
+  private readonly decisionsMap = new Map<string, DecisionResult>();
   private readonly queuedIds = new Set<string>();
   private readonly pendingBatch: ContentUnit[] = [];
 
@@ -84,16 +86,33 @@ class CalmWebPageController {
     const prevActive = shouldScanDomain(location.hostname, prev);
     const nextActive = shouldScanDomain(location.hostname, next);
 
-    const needsRescan =
+    const categoryPromptSig = (s: CalmWebSettings) =>
+      JSON.stringify(
+        s.categories.map((c) => ({
+          id: c.id,
+          enabled: c.enabled,
+          label: c.label,
+          description: c.description,
+        })),
+      );
+
+    const thresholdSig = (s: CalmWebSettings) =>
+      JSON.stringify({
+        t: s.threshold,
+        catT: s.categories.map((c) => [c.id, c.threshold ?? null]),
+      });
+
+    const needsModelRescan =
       prev.provider !== next.provider ||
-      prev.threshold !== next.threshold ||
       prev.customContext !== next.customContext ||
       JSON.stringify(prev.scanTypes) !== JSON.stringify(next.scanTypes) ||
-      JSON.stringify(prev.categories) !== JSON.stringify(next.categories) ||
+      categoryPromptSig(prev) !== categoryPromptSig(next) ||
       JSON.stringify(prev.localBrowser) !== JSON.stringify(next.localBrowser) ||
       JSON.stringify(prev.geminiDecisions) !== JSON.stringify(next.geminiDecisions) ||
       JSON.stringify(prev.systemOneApi) !== JSON.stringify(next.systemOneApi) ||
       JSON.stringify(prev.openaiCompatible) !== JSON.stringify(next.openaiCompatible);
+
+    const thresholdChanged = thresholdSig(prev) !== thresholdSig(next);
 
     this.settings = next;
     this.overlays.updateSettings(next);
@@ -106,9 +125,39 @@ class CalmWebPageController {
       return;
     }
 
-    if (!prevActive || needsRescan) {
+    if (!prevActive || needsModelRescan) {
       this.rescanPage();
+      return;
     }
+
+    if (thresholdChanged) {
+      this.reapplyThresholdsLocally();
+    }
+  }
+
+  private reapplyThresholdsLocally(): void {
+    this.flaggedCount = 0;
+    for (const key of Object.keys(this.byCategory)) {
+      delete this.byCategory[key];
+    }
+
+    for (const [id, prevDecision] of this.decisionsMap) {
+      const el = this.elementMap.get(id);
+      if (!el || !el.isConnected) continue;
+
+      const updated = reapplyThreshold(prevDecision, this.settings);
+      this.decisionsMap.set(id, updated);
+
+      if (updated.flagged) {
+        this.flaggedCount += 1;
+        this.byCategory[updated.categoryLabel] = (this.byCategory[updated.categoryLabel] ?? 0) + 1;
+        this.overlays.applyFlag(id, el, updated);
+      } else {
+        this.overlays.removeFlag(id);
+      }
+    }
+
+    this.scheduleReportStats();
   }
 
   private activateScanning(): void {
@@ -170,6 +219,7 @@ class CalmWebPageController {
     }
     this.elementMap.clear();
     this.unitMap.clear();
+    this.decisionsMap.clear();
     this.queuedIds.clear();
     this.pendingBatch.length = 0;
     this.scannedCount = 0;
@@ -257,6 +307,7 @@ class CalmWebPageController {
     const el = this.elementMap.get(id);
     if (!el || !el.isConnected) return;
 
+    this.decisionsMap.set(id, decision);
     this.scannedCount += 1;
     if (!decision.cached && decision.latencyMs > 0) {
       this.totalLatencyMs += decision.latencyMs;

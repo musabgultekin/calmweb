@@ -30,7 +30,7 @@ function mockResult(flagged: boolean): DecisionResult {
 }
 
 describe('DecisionCache and config signatures', () => {
-  it('keeps config signature stable across visual-only changes and invalidates on threshold change', () => {
+  it('keeps config signature stable across visual and threshold changes, invalidates on model or context change', () => {
     const baseSig = computeDecisionConfigSignature(DEFAULT_SETTINGS);
     const blurOnlySig = computeDecisionConfigSignature({
       ...DEFAULT_SETTINGS,
@@ -41,9 +41,14 @@ describe('DecisionCache and config signatures', () => {
       ...DEFAULT_SETTINGS,
       threshold: 0.75,
     });
+    const contextSig = computeDecisionConfigSignature({
+      ...DEFAULT_SETTINGS,
+      customContext: 'Keep sports debates visible',
+    });
 
     expect(blurOnlySig).toBe(baseSig);
-    expect(thresholdSig).not.toBe(baseSig);
+    expect(thresholdSig).toBe(baseSig);
+    expect(contextSig).not.toBe(baseSig);
   });
 
   it('evicts oldest entry when LRU capacity is exceeded', () => {

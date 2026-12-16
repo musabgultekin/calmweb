@@ -1,4 +1,5 @@
 import { DecisionEngine } from '../decision/engine';
+import { reapplyThreshold } from '../decision/prompts';
 import { DecisionCache, buildUnitCacheKey, computeDecisionConfigSignature } from '../shared/cache';
 import { loadSettings, resetSettings, saveSettings } from '../shared/storage';
 import type {
@@ -141,10 +142,10 @@ async function classifyWithCache(
 
   if (settings.cacheEnabled && !bypassCache) {
     const hit = cache.get(key);
-    if (hit) return hit;
+    if (hit) return reapplyThreshold(hit, settings);
 
     const pending = inFlight.get(key);
-    if (pending) return pending;
+    if (pending) return pending.then((res) => reapplyThreshold(res, settings));
   }
 
   const run = (async () => {

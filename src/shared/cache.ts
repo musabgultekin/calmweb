@@ -15,13 +15,14 @@ export function hashString(input: string): string {
 }
 
 /**
- * Produces a stable signature of the settings fields that affect decision output.
- * Changing display-only settings (like blur strength or replace quote) does NOT invalidate cache!
+ * Produces a stable signature of the settings fields that affect raw model probabilities.
+ * Changing display-only settings or flagging thresholds does NOT invalidate cache, because
+ * thresholds are re-applied locally against cached probabilities.
  */
 export function computeDecisionConfigSignature(settings: CalmWebSettings): string {
   const enabledCategories = settings.categories
     .filter((c) => c.enabled)
-    .map((c) => `${c.id}:${c.description}:${c.threshold ?? ''}`)
+    .map((c) => `${c.id}:${c.description}`)
     .sort()
     .join('|');
 
@@ -34,9 +35,7 @@ export function computeDecisionConfigSignature(settings: CalmWebSettings): strin
           ? `sys1:${settings.systemOneApi.endpointUrl}:${settings.systemOneApi.model}:${settings.systemOneApi.enableMultimodalImages}`
           : `oai:${settings.openaiCompatible.endpointUrl}:${settings.openaiCompatible.model}`;
 
-  return hashString(
-    `${providerKey}|t=${settings.threshold}|ctx=${settings.customContext}|cats=${enabledCategories}`,
-  );
+  return hashString(`${providerKey}|ctx=${settings.customContext}|cats=${enabledCategories}`);
 }
 
 export function buildUnitCacheKey(unit: ContentUnit, configSig: string): string {
